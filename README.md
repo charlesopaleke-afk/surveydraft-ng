@@ -49,7 +49,7 @@ The earlier UI prototype is a proof of concept, not the production computation o
 - Editable coordinate rows and segment report.
 - PWA shell and responsive plotting workspace.
 
-Roads/annotation editing, configurable survey-plan templates, true-scale vector PDF export, local project persistence and cloud synchronization remain later milestones.
+Configurable survey-plan templates, true-scale vector PDF export and cloud synchronization remain later milestones.
 
 Advanced traverse closure, Bowditch and Transit adjustments, verified coordinate transformations, CAD/DXF export, cloud sync and team collaboration are planned for later milestones. Raw field coordinates must remain preserved; adjustment must be a separate, explicit and auditable operation.
 
@@ -103,6 +103,8 @@ surveydraft-ng/
 ├── index.css
 ├── geometry.mjs
 ├── traverse.mjs
+├── drawing.mjs
+├── project-store.mjs
 ├── computation.test.mjs
 ├── manifest.webmanifest
 ├── service-worker.js

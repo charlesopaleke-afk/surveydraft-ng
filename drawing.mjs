@@ -104,7 +104,9 @@ export function getDrawingCoordinates(objects = []) {
     if (object.kind === 'label') coordinates.push(object.anchor);
   });
   return coordinates.filter(point =>
-    Number.isFinite(Number(point?.easting)) && Number.isFinite(Number(point?.northing))
+    point?.easting !== null && point?.easting !== undefined && String(point.easting).trim() !== '' &&
+    point?.northing !== null && point?.northing !== undefined && String(point.northing).trim() !== '' &&
+    Number.isFinite(Number(point.easting)) && Number.isFinite(Number(point.northing))
   );
 }
 

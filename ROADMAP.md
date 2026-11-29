@@ -26,16 +26,19 @@
 - CSV import and basic header mapping is implemented in the plotting workspace.
 - Manual coordinate entry/editing is implemented in the plotting workspace.
 - Point sequencing and validation UI.
-- Project model and IndexedDB persistence remain outstanding.
-- Backup/import format remains outstanding.
+- IndexedDB project save/open/delete is implemented in `project-store.mjs`.
+- Versioned JSON project backup export/restore is implemented.
+- Project model versioning exists; cloud synchronization remains outstanding.
 
-**Exit:** User can import, correct, save and reopen project coordinates.
+**Exit:** User can import, correct, save and reopen project coordinates. The local IndexedDB and JSON backup workflow is now implemented; verify it in target browsers.
 
 ## Milestone 3 — Plotting studio [PARTIALLY IMPLEMENTED]
 - Coordinate-space SVG rendering and point/segment labels are implemented.
 - Pan/zoom/fit remains outstanding.
 - Point and dimension labels are implemented.
-- Drawing layers, style controls, coordinate-anchored roads and annotation tools remain outstanding.
+- Coordinate-anchored roads, proposed roads, adjoining boundaries, reference lines and text labels are implemented.
+- Annotation labels and endpoints can be edited or removed.
+- Advanced drawing layers, arbitrary polyline editing, pan/zoom and style controls remain outstanding.
 
 **Exit:** User can create and edit a plot and contextual drawing.
 

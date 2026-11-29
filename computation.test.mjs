@@ -310,3 +310,21 @@ test('project backup exports and imports a versioned JSON record', () => {
   assert.equal(restored.points[0].northing, 20);
   assert.throws(() => parseProjectBackup('{"name":"wrong"}'), /not a supported/);
 });
+
+test('invalid annotation coordinates are excluded from drawing bounds', async () => {
+  const { getDrawingCoordinates, validateDrawingObjects } = await import('./drawing.mjs');
+  const broken = {
+    id: 'bad-1', kind: 'line', category: 'road', label: 'Broken road',
+    start: { easting: '', northing: 2 },
+    end: { easting: 3, northing: 2 },
+    lineStyle: 'dashed'
+  };
+  assert.equal(validateDrawingObjects([broken]).valid, false);
+  assert.equal(getDrawingCoordinates([broken]).length, 1);
+});
+
+test('project record rejects unnamed projects and missing coordinate arrays', async () => {
+  const { createProjectRecord } = await import('./project-store.mjs');
+  assert.throws(() => createProjectRecord({ name: '', points: [], annotations: [] }), /project name is required/);
+  assert.throws(() => createProjectRecord({ name: 'Missing points', annotations: [] }), /coordinates must be an array/);
+});

@@ -465,7 +465,7 @@ export default function App() {
               <div className="panel drawing-panel">
                 <div className="panel-heading"><div><strong>Parcel drawing</strong><small>Coordinate-space preview · equal axis scale</small></div><span className="live-pill">● Live calculation</span></div>
                 <div className="plot-wrap"><Plot points={points} result={summary} annotations={annotations} /></div>
-                <div className="plot-footer"><span>North arrow indicates grid north only</span><span>Drawing preview only · not a print-ready survey plan</span></div>
+                <div className="plot-footer"><span>North arrow indicates grid north only</span><span>{annotations.length} drawing annotations</span></div>
               </div>
               <div className="panel input-panel">
                 <div className="panel-heading"><div><strong>Coordinate points</strong><small>Point order is preserved</small></div></div>
