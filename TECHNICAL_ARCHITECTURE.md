@@ -22,22 +22,24 @@ Example planned root files:
 ```text
 surveydraft-ng/
 ├── README.md
-├── App.tsx
-├── main.tsx
 ├── index.html
+├── main.jsx
+├── App.jsx
 ├── index.css
-├── geometry.ts
-├── coordinate-import.ts
-├── coordinate-validation.ts
-├── traverse.ts
-├── plot-canvas.tsx
-├── annotation-tools.ts
-├── layout-engine.ts
-├── pdf-export.ts
-├── worker.ts
+├── geometry.mjs
+├── traverse.mjs
+├── computation.test.mjs
 ├── manifest.webmanifest
-├── service-worker.ts
-├── cloudflare.config.ts
+├── app-icon.svg
+├── service-worker.js
+├── package.json
+├── vite.config.js
+├── worker.js (future Cloudflare entrypoint)
+├── coordinate-import.js (future extraction)
+├── annotation-tools.js (future module)
+├── layout-engine.js (future module)
+├── pdf-export.js (future module)
+├── cloudflare.config.ts (future, subject to current CLI guidance)
 ├── 0001_initial.sql
 ├── PRODUCT_BLUEPRINT.md
 ├── TECHNICAL_ARCHITECTURE.md

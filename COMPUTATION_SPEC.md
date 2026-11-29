@@ -1,6 +1,6 @@
 # SurveyDraft NG — Computation Specification
 
-**Status:** Proposed for implementation and independent validation. This document does not certify methods for any specific jurisdiction or survey purpose.
+**Status:** Initial implementation exists in `geometry.mjs` and `traverse.mjs`; automated checks are in `computation.test.mjs`. Independent benchmark validation is still required. This document does not certify methods for any specific jurisdiction or survey purpose.
 
 ## 1. Coordinate input contract
 
@@ -39,7 +39,8 @@ Azimuth is clockwise from grid north. The UI must name this convention. Quadrant
 For an ordered closed polygon with n vertices:
 
 ```text
-twiceSignedArea = sum(E[i] * N[i+1] - E[i+1] * N[i])
+// Translate each coordinate by the first vertex to reduce cancellation.
+twiceSignedArea = sum((E[i]-E[0]) * (N[i+1]-N[0]) - (E[i+1]-E[0]) * (N[i]-N[0]))
 signedArea = twiceSignedArea / 2
 area = abs(signedArea)
 perimeter = sum(distance(P[i], P[i+1]))

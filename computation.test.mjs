@@ -27,6 +27,13 @@ test('segment calculations use azimuth clockwise from north', () => {
   close(calculateSegment(square[0], { easting: 0, northing: -5 }).azimuthDegrees, 180);
 });
 
+test('zero-length segments are rejected because their bearing is undefined', () => {
+  assert.throws(() => calculateSegment(
+    { id: 'A', easting: 5, northing: 5 },
+    { id: 'B', easting: 5, northing: 5 }
+  ), /zero-length segment/);
+});
+
 test('quadrant bearing formatter uses cardinal and quadrant labels', () => {
   assert.equal(azimuthToQuadrantBearing(0), 'N');
   assert.equal(azimuthToQuadrantBearing(90), 'E');

@@ -79,7 +79,7 @@ Cloudflare is the planned hosting and backend platform.
 
 ## Technology direction
 
-- **Frontend:** React, TypeScript and Vite.
+- **Current frontend:** React, JavaScript ES modules and Vite.
 - **Platform:** Installable PWA.
 - **Hosting/API:** Cloudflare Workers + Workers Static Assets.
 - **Structured cloud data:** Cloudflare D1.
@@ -97,6 +97,18 @@ This project intentionally uses **no subfolders**. Keep all tracked files direct
 ```text
 surveydraft-ng/
 ├── README.md
+├── index.html
+├── main.jsx
+├── App.jsx
+├── index.css
+├── geometry.mjs
+├── traverse.mjs
+├── computation.test.mjs
+├── manifest.webmanifest
+├── service-worker.js
+├── app-icon.svg
+├── package.json
+├── vite.config.js
 ├── PRODUCT_BLUEPRINT.md
 ├── TECHNICAL_ARCHITECTURE.md
 ├── COMPUTATION_SPEC.md
@@ -107,7 +119,7 @@ surveydraft-ng/
 └── .gitignore
 ```
 
-When application code is added, keep source and configuration files at the root too. Use descriptive filenames such as `App.tsx`, `main.tsx`, `index.html`, `index.css`, `geometry.ts`, `coordinate-import.ts`, `plot-canvas.tsx`, `worker.ts`, `pdf-export.ts`, `manifest.webmanifest` and root-level SQL migration files such as `0001_initial.sql`.
+Application source is now kept at the root: React JSX entry points, ES module geometry/traverse engines, the PWA shell and Node.js tests. Continue using descriptive root-level filenames.
 
 Do not introduce `src/`, `docs/`, `specs/`, `components/`, `assets/`, `public/` or other nested directories. Generated build output such as `dist/` is temporary, ignored and must not be committed to Git; the tracked source tree remains flat. Before every major push, inspect the complete repository tree and confirm there are no committed directories or nested files.
 

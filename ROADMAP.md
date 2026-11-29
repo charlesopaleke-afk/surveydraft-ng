@@ -9,30 +9,32 @@
 
 **Exit:** Requirements and test fixtures reviewed by domain professionals.
 
-## Milestone 1 — Geometry core
+## Milestone 1 — Geometry core [IMPLEMENTED — VALIDATION PENDING]
 - Coordinate types and validation.
 - Distance and azimuth functions.
 - Polygon closure, area and perimeter.
 - Orientation, duplicate and self-intersection checks.
-- Unit tests and independent golden tests.
+- Unit tests and numeric fixtures added in `computation.test.mjs`.
+- Additional independent benchmark review remains outstanding.
 
-**Exit:** Geometry agrees with reviewed benchmark cases within defined tolerances.
+**Implemented:** `geometry.mjs` now contains coordinate validation, segment distances, whole-circle azimuths, quadrantal bearings, polygon area/perimeter, orientation diagnostics, repeated closing-point normalization and self-intersection detection. `traverse.mjs` contains traverse closure, relative precision, Bowditch adjustment and Transit adjustment.
 
-## Milestone 2 — Coordinate import and projects
-- CSV import and column mapping.
-- Manual coordinate editor.
+**Validation pending:** Execute the committed Node.js test suite and compare results with independent surveyor-verified cases before relying on these routines for professional jobs.
+
+## Milestone 2 — Coordinate import and projects [PARTIALLY IMPLEMENTED]
+- CSV import and basic header mapping is implemented in the plotting workspace.
+- Manual coordinate entry/editing is implemented in the plotting workspace.
 - Point sequencing and validation UI.
-- Project model and IndexedDB persistence.
-- Backup/import format.
+- Project model and IndexedDB persistence remain outstanding.
+- Backup/import format remains outstanding.
 
 **Exit:** User can import, correct, save and reopen project coordinates.
 
-## Milestone 3 — Plotting studio
-- Coordinate-space SVG rendering.
-- Pan/zoom/fit.
-- Point and dimension labels.
-- Drawing layers and style controls.
-- Coordinate-anchored roads and annotation tools.
+## Milestone 3 — Plotting studio [PARTIALLY IMPLEMENTED]
+- Coordinate-space SVG rendering and point/segment labels are implemented.
+- Pan/zoom/fit remains outstanding.
+- Point and dimension labels are implemented.
+- Drawing layers, style controls, coordinate-anchored roads and annotation tools remain outstanding.
 
 **Exit:** User can create and edit a plot and contextual drawing.
 
