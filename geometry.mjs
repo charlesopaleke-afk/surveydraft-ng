@@ -41,7 +41,13 @@ export function validateCoordinatePoints(points, tolerance = 1e-9) {
   const ids = new Set();
   points.forEach((point, index) => {
     const label = point?.id ? String(point.id) : String(index + 1);
-    if (!Number.isFinite(Number(point?.easting)) || !Number.isFinite(Number(point?.northing))) {
+    const eastingText = point?.easting;
+    const northingText = point?.northing;
+    if (
+      eastingText === null || eastingText === undefined || String(eastingText).trim() === '' ||
+      northingText === null || northingText === undefined || String(northingText).trim() === '' ||
+      !Number.isFinite(Number(eastingText)) || !Number.isFinite(Number(northingText))
+    ) {
       errors.push('Point ' + label + ' has a missing or non-numeric Easting/Northing value.');
     }
     if (ids.has(label)) errors.push('Duplicate point identifier: ' + label + '.');
@@ -227,7 +233,15 @@ export function calculatePolygon(points, options = {}) {
   for (let i = 0; i < ring.length; i += 1) {
     const from = ring[i];
     const to = ring[(i + 1) % ring.length];
-    twiceSignedArea += from.easting * to.northing - to.easting * from.northing;
+    // Translate to the first vertex before applying shoelace. This reduces
+    // cancellation error when coordinates contain large UTM offsets.
+    const originE = ring[0].easting;
+    const originN = ring[0].northing;
+    const fromE = from.easting - originE;
+    const fromN = from.northing - originN;
+    const toE = to.easting - originE;
+    const toN = to.northing - originN;
+    twiceSignedArea += fromE * toN - toE * fromN;
     const segment = calculateSegment(from, to);
     perimeter += segment.distance;
     segments.push(segment);

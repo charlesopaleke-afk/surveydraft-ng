@@ -49,7 +49,7 @@ surveydraft-ng/
 └── .gitignore
 ```
 
-This is an illustrative future file list, not a claim that all listed files exist today. Use additional clearly named root-level files when needed. No `src/`, `public/`, `docs/`, `specs/`, `components/`, `assets/` or other tracked directories.
+This is the current flat-file direction. Use additional clearly named root-level files when needed. No `src/`, `public/`, `docs/`, `specs/`, `components/`, `assets/` or other tracked directories.
 
 Generated build output (for example `dist/`) is temporary and ignored; it must not be committed. Configure the build so generated application assets are emitted directly within the build output root where practical. Check the Git tree before each major push.
 
@@ -206,8 +206,10 @@ MVP:
 - React + TypeScript + Vite.
 - Installable manifest and service worker.
 - IndexedDB for projects, coordinates, drawing objects and computation results.
-- Offline read/write of local projects.
-- Export/import a documented JSON project backup.
+- PWA application shell and responsive plotting workspace are implemented.
+- Coordinate input and computation functions are implemented as root-level modules.
+- Automated Node.js tests are defined at the repository root.
+- Offline project read/write and JSON project backup are still to be implemented.
 - No mandatory account for local-only mode.
 
 Cloud phase:

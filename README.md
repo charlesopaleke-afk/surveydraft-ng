@@ -16,7 +16,10 @@ The goal is to reduce repetitive drafting work: import coordinates, validate the
 - MVP acceptance criteria: `MVP_ACCEPTANCE_CRITERIA.md`
 - Development roadmap: `ROADMAP.md`
 - Product decisions: `DECISIONS.md`
-- Precision computation engine: not yet implemented or independently validated
+- Geometry and traverse computation modules: implemented in `geometry.mjs` and `traverse.mjs`
+- Automated numeric tests: defined in `computation.test.mjs`; execution is still to be confirmed in a Node.js environment
+- PWA user interface: initial coordinate-entry and plotting workspace implemented
+- True-scale survey-plan PDF export: not yet implemented; current print action is a preview only
 - Cloudflare resources: planned, not yet provisioned or connected
 - Regulatory and template validation: requires review by practising licensed surveyors and relevant authorities
 
@@ -38,15 +41,15 @@ The earlier UI prototype is a proof of concept, not the production computation o
 ## MVP features
 
 - Manual coordinate entry and CSV import.
-- Coordinate validation and point-order confirmation.
+- Basic coordinate validation and point-order preservation.
 - Automatic parcel plotting.
-- Coordinate-derived area and perimeter.
-- Segment distances and whole-circle azimuths, with the convention clearly stated.
-- Editable roads, lines, labels and drafting annotations.
-- Configurable survey-plan title block and page layout.
-- A4/A3 page options and selectable drawing scales.
-- Vector-based PDF export with physical-scale checks.
-- Local project saving and backup.
+- Coordinate-derived planar area and perimeter.
+- Segment distances, whole-circle azimuths and quadrantal bearing display.
+- Initial traverse misclosure reporting and Bowditch/Transit adjustment functions.
+- Editable coordinate rows and segment report.
+- PWA shell and responsive plotting workspace.
+
+Roads/annotation editing, configurable survey-plan templates, true-scale vector PDF export, local project persistence and cloud synchronization remain later milestones.
 
 Advanced traverse closure, Bowditch and Transit adjustments, verified coordinate transformations, CAD/DXF export, cloud sync and team collaboration are planned for later milestones. Raw field coordinates must remain preserved; adjustment must be a separate, explicit and auditable operation.
 
@@ -114,16 +117,40 @@ Do not introduce `src/`, `docs/`, `specs/`, `components/`, `assets/`, `public/` 
 2. Build CSV import and point-order review.
 3. Connect the geometry engine to the plotting studio.
 4. Add coordinate-anchored roads and drawing annotations.
-5. Build a true-scale layout and vector PDF export.
-6. Add Cloudflare Worker API, D1 and R2 bindings for cloud projects and private files.
-7. Connect GitHub to Workers Builds and verify production/preview deployments.
-8. Validate sample outputs against independent benchmark cases reviewed by licensed surveyors.
+5. Add drawing annotations and configurable layout templates.
+6. Build a true-scale vector PDF export.
+7. Add Cloudflare Worker API, D1 and R2 bindings for cloud projects and private files.
+8. Connect GitHub to Workers Builds and verify production/preview deployments.
+9. Validate all computation and PDF outputs against independent benchmark cases reviewed by licensed surveyors.
 
 ## Professional-use notice
 
 SurveyDraft NG is a drafting and computation aid, not a certification authority. The supplied Nigerian survey plans are initial visual references, not proof of a universal approved template. All sample coordinates and plan details are illustrative and must never be used as actual survey observations.
 
 Every generated plan must remain clearly marked as a draft until a licensed surveyor has checked the source observations, coordinate reference system, computations, annotations and final presentation, and has personally completed any required certification. The application must not generate or imitate a professional's signature, stamp or seal.
+
+## Local development
+
+Requirements: Node.js 20.19 or later.
+
+```bash
+npm install
+npm run dev
+```
+
+Run numeric tests:
+
+```bash
+npm test
+```
+
+Create a production build:
+
+```bash
+npm run build
+```
+
+Vite writes the generated site to the ignored `dist/` build directory. The Vite configuration places generated asset files at the root of that build output; do not commit build output.
 
 ## Contribution principles
 

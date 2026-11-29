@@ -48,6 +48,26 @@ test('square polygon has area 100, perimeter 40 and counterclockwise orientation
   assert.equal(result.segments.length, 4);
 });
 
+test('translated UTM-scale coordinates retain small parcel area', () => {
+  const translated = [
+    { id: '1', easting: 500000, northing: 760000 },
+    { id: '2', easting: 500010, northing: 760000 },
+    { id: '3', easting: 500010, northing: 760010 },
+    { id: '4', easting: 500000, northing: 760010 }
+  ];
+  close(calculatePolygon(translated).area, 100);
+});
+
+test('blank coordinate fields are rejected instead of being interpreted as zero', () => {
+  const result = validateCoordinatePoints([
+    { id: '1', easting: 10, northing: 10 },
+    { id: '2', easting: '', northing: 10 },
+    { id: '3', easting: 10, northing: 20 }
+  ]);
+  assert.equal(result.valid, false);
+  assert.ok(result.errors.some(error => error.includes('non-numeric')));
+});
+
 test('rectangle area is computed from coordinates, not screen dimensions', () => {
   const rectangle = [
     { id: '1', easting: 2, northing: 3 },

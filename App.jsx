@@ -92,7 +92,7 @@ function Plot({ points, result }) {
         <path d="M0 -7 L-10 18 L0 12 L10 18 Z" fill="#183847" />
         <path d="M0 12 L0 28" stroke="#183847" strokeWidth="2" />
       </g>
-      <text x="22" y="height - 18" className="plot-note">Grid-coordinate preview · not a certified plan</text>
+      <text x="22" y={height - 18} className="plot-note">Grid-coordinate preview · not a certified plan</text>
     </svg>
   );
 }
@@ -212,7 +212,7 @@ export default function App() {
           </div>
           <div className="top-actions">
             <button className="button secondary" onClick={() => setPoints(SAMPLE_POINTS)}>Load sample</button>
-            <button className="button primary" onClick={() => window.print()} disabled={!polygonResult}>Print / PDF draft</button>
+            <button className="button primary" onClick={() => window.print()} disabled={!polygonResult}>Print preview</button>
           </div>
         </header>
 
