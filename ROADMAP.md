@@ -47,7 +47,7 @@
 - Scale conversion from project units to page millimetres is implemented.
 - Fit warnings preserve the selected denominator; PDF export is blocked when the drawing does not fit.
 - Editable owner, locality, LGA, state, surveyor, registration, plan number and date fields are implemented.
-- Grid-north arrow, graphical scale, beacon IDs, boundary distances and coordinate-reference note are implemented.
+- Grid-north arrow, graphical scale, beacon IDs, boundary distances, quadrantal bearings and coordinate-reference note are implemented.
 - SVG sheet preview and vector PDF export are implemented in `survey-plan.mjs`.
 - Three physical layout/PDF tests are defined; independent print measurement and licensed-surveyor review remain outstanding.
 

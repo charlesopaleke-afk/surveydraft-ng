@@ -38,7 +38,7 @@
 - [x] Drawing frame is defined in physical millimetres inside a double-line border and above a configurable title block.
 - [x] A plot that does not fit causes a visible warning; PDF export is blocked and the selected scale is never silently changed.
 - [x] Title-block fields include owner, locality, LGA, state, surveyor name, registration number, plan number and survey date.
-- [x] Grid-north arrow, graphical scale, beacon labels and boundary-distance labels are included in the draft output.
+- [x] Grid-north arrow, graphical scale, beacon labels, boundary distances and quadrantal bearings are included in the draft output.
 - [ ] Firm-specific and jurisdiction-specific template profiles still require professional review and configurable variants.
 - [ ] True-north support and convergence handling are not implemented; current north arrow is explicitly grid north.
 

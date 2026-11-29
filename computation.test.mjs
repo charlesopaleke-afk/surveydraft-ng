@@ -337,7 +337,7 @@ test('project record rejects unnamed projects and missing coordinate arrays', as
 
 
 test('survey sheet uses physical millimetres at the selected scale', async () => {
-  const { createSurveyPlanModel, buildSurveyPlanPdf } = await import('./survey-plan.mjs');
+  const { createSurveyPlanModel, renderSurveyPlanSvg, buildSurveyPlanPdf } = await import('./survey-plan.mjs');
   const model = createSurveyPlanModel({
     points: [
       { id: 'A', easting: 500000, northing: 760000 },
@@ -350,6 +350,8 @@ test('survey sheet uses physical millimetres at the selected scale', async () =>
   });
   assert.equal(model.fit.fits, true);
   assert.ok(Math.abs((model.parcelPagePoints[1].x - model.parcelPagePoints[0].x) - 40) < 1e-8);
+  const svg = renderSurveyPlanSvg(model);
+  assert.ok(svg.includes(model.result.segments[0].quadrantBearing));
   const pdf = buildSurveyPlanPdf(model);
   assert.equal(new TextDecoder().decode(pdf.slice(0, 8)), '%PDF-1.4');
   const pdfText = new TextDecoder().decode(pdf);

@@ -142,7 +142,8 @@ export function createSurveyPlanModel({
     const offset = 2.2;
     const midX = (point.x + next.x) / 2 - (dy / length) * offset;
     const midY = (point.y + next.y) / 2 + (dx / length) * offset;
-    addText(commands, midX, midY, fmt(segment.distance, 2) + ' ' + unit, 5.4, { align: 'center', color: COLORS.ink });
+    addText(commands, midX, midY + 1.5, fmt(segment.distance, 2) + ' ' + unit, 5.1, { align: 'center', color: COLORS.ink });
+    addText(commands, midX, midY - 1.4, segment.quadrantBearing ?? '', 4.4, { align: 'center', color: COLORS.muted });
   });
 
   validAnnotations.forEach(annotation => {
