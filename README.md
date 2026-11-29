@@ -10,13 +10,14 @@ The goal is to reduce repetitive drafting work: import coordinates, validate the
 
 **Current stage:** Product specification and project foundation.
 
-- Product blueprint: documented in `PRODUCT_BLUEPRINT.md`
-- Technical architecture: documented in `TECHNICAL_ARCHITECTURE.md`
-- Survey computation rules: documented in `COMPUTATION_SPEC.md`
-- MVP acceptance criteria: documented in `MVP_ACCEPTANCE_CRITERIA.md`
-- Development roadmap: documented in `ROADMAP.md`
-- Product decisions: documented in `DECISIONS.md`
+- Product blueprint: `PRODUCT_BLUEPRINT.md`
+- Technical architecture: `TECHNICAL_ARCHITECTURE.md`
+- Survey computation specification: `COMPUTATION_SPEC.md`
+- MVP acceptance criteria: `MVP_ACCEPTANCE_CRITERIA.md`
+- Development roadmap: `ROADMAP.md`
+- Product decisions: `DECISIONS.md`
 - Precision computation engine: not yet implemented or independently validated
+- Cloudflare resources: planned, not yet provisioned or connected
 - Regulatory and template validation: requires review by practising licensed surveyors and relevant authorities
 
 The earlier UI prototype is a proof of concept, not the production computation or PDF engine. Do not treat its sample coordinates or outputs as actual survey work.
@@ -49,16 +50,42 @@ The earlier UI prototype is a proof of concept, not the production computation o
 
 Advanced traverse closure, Bowditch and Transit adjustments, verified coordinate transformations, CAD/DXF export, cloud sync and team collaboration are planned for later milestones. Raw field coordinates must remain preserved; adjustment must be a separate, explicit and auditable operation.
 
+## Cloudflare deployment architecture
+
+Cloudflare is the planned hosting and backend platform.
+
+| Cloudflare service | Planned responsibility |
+|---|---|
+| **Workers + Workers Static Assets** | Host the PWA frontend and serve the application API from the Worker. |
+| **D1** | Store structured records such as accounts, projects, coordinate rows, template metadata, computation runs and audit events when cloud accounts/sync are introduced. |
+| **R2** | Store generated PDF plans, user-requested project backups and original imported files. Objects remain private and are accessed through authenticated Worker endpoints unless there is a deliberate public-sharing feature. |
+| **Workers Builds** | Connect the GitHub repository to automated build and deployment on approved pushes; use branch/PR previews where configured. |
+| **Turnstile** | Optional bot protection for public forms, sign-up or exposed endpoints. Server-side token verification is required. |
+| **DNS and Custom Domains** | Map the chosen project domain to the deployed Worker when the domain is selected. |
+
+### Cloudflare implementation approach
+
+- Use Workers with Static Assets for this new application rather than starting a new Cloudflare Pages project.
+- Keep the API under the same application origin, using routes such as `/api/projects` and `/api/exports`.
+- Keep IndexedDB as the offline/local workspace. D1 and R2 provide cloud persistence and file storage when authenticated synchronization is implemented.
+- Do not store binary PDFs or large uploaded files in D1; use R2 for objects and D1 for searchable metadata.
+- Never expose API credentials or Turnstile secret keys in browser code or Git.
+- Do not add Durable Objects, Queues or KV until a concrete feature requires them.
+- Configure and test caching carefully: public static assets can be cached; private project data and private PDFs must not be publicly cached.
+- Check current Cloudflare limits, pricing and feature availability before provisioning production resources.
+
 ## Technology direction
 
 - **Frontend:** React, TypeScript and Vite.
 - **Platform:** Installable PWA.
-- **Drawing:** Coordinate-space geometry rendered with SVG or Canvas.
+- **Hosting/API:** Cloudflare Workers + Workers Static Assets.
+- **Structured cloud data:** Cloudflare D1.
+- **File/object storage:** Cloudflare R2.
 - **Local persistence:** IndexedDB.
 - **PDF:** Vector output using physical page units and scale verification.
-- **Future services:** Optional authentication, cloud project sync, team workspaces and subscriptions.
+- **CI/CD:** Cloudflare Workers Builds connected to this GitHub repository.
 
-This is the proposed architecture. It does not mean that the production application or backend has already been implemented.
+This is the planned architecture. It does not mean that production Cloudflare resources or the production application have already been provisioned.
 
 ## Repository structure — flat layout only
 
@@ -77,9 +104,9 @@ surveydraft-ng/
 └── .gitignore
 ```
 
-When application code is added, keep it flat too. Use descriptive filenames such as `App.tsx`, `geometry.ts`, `coordinate-import.ts`, `plot-canvas.tsx`, `pdf-export.ts` and `styles.css`. Do not introduce `src/`, `docs/`, `specs/`, `components/`, `assets/` or other nested directories.
+When application code is added, keep source and configuration files at the root too. Use descriptive filenames such as `App.tsx`, `main.tsx`, `index.html`, `index.css`, `geometry.ts`, `coordinate-import.ts`, `plot-canvas.tsx`, `worker.ts`, `pdf-export.ts`, `manifest.webmanifest` and root-level SQL migration files such as `0001_initial.sql`.
 
-Before every major push, inspect the complete repository tree and confirm that no directories or nested files have been introduced. Keep imports, build configuration, PWA assets and deployment settings compatible with the flat structure.
+Do not introduce `src/`, `docs/`, `specs/`, `components/`, `assets/`, `public/` or other nested directories. Generated build output such as `dist/` is temporary, ignored and must not be committed to Git; the tracked source tree remains flat. Before every major push, inspect the complete repository tree and confirm there are no committed directories or nested files.
 
 ## Development priorities
 
@@ -88,7 +115,9 @@ Before every major push, inspect the complete repository tree and confirm that n
 3. Connect the geometry engine to the plotting studio.
 4. Add coordinate-anchored roads and drawing annotations.
 5. Build a true-scale layout and vector PDF export.
-6. Validate sample outputs against independent benchmark cases reviewed by licensed surveyors.
+6. Add Cloudflare Worker API, D1 and R2 bindings for cloud projects and private files.
+7. Connect GitHub to Workers Builds and verify production/preview deployments.
+8. Validate sample outputs against independent benchmark cases reviewed by licensed surveyors.
 
 ## Professional-use notice
 
@@ -104,4 +133,14 @@ Every generated plan must remain clearly marked as a draft until a licensed surv
 - Never guess coordinate transformations or datum parameters.
 - Add tests and independently checked benchmark cases for numeric changes.
 - Keep PDF output vector-based and physically scale-aware.
+- Keep private project data and generated files access-controlled.
 - Update this README and the relevant root-level specification when product behavior changes.
+
+## Cloudflare references
+
+- Workers Static Assets: https://developers.cloudflare.com/workers/static-assets/
+- React + Vite on Workers: https://developers.cloudflare.com/workers/framework-guides/web-apps/react/
+- Workers and databases: https://developers.cloudflare.com/workers/databases/connecting-to-databases/
+- R2 Workers API: https://developers.cloudflare.com/r2/get-started/workers-api/
+- Workers Builds: https://developers.cloudflare.com/workers/ci-cd/builds/
+- Turnstile: https://developers.cloudflare.com/turnstile/get-started/
