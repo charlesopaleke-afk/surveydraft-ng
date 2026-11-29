@@ -7,6 +7,7 @@ const drawing = await readFile(new URL('./drawing.mjs', import.meta.url), 'utf8'
 const plan = await readFile(new URL('./survey-plan.mjs', import.meta.url), 'utf8');
 const projectStore = await readFile(new URL('./project-store.mjs', import.meta.url), 'utf8');
 const viteConfig = await readFile(new URL('./vite.config.js', import.meta.url), 'utf8');
+const mainEntry = await readFile(new URL('./main.jsx', import.meta.url), 'utf8');
 
 test('React workspace imports the multi-layer and polyline drawing API', () => {
   assert.match(app, /createPolylineAnnotation/);
@@ -241,6 +242,6 @@ test('new unsaved drafts do not auto-save before the user creates a local projec
 test('Vite copies stable PWA shell files into the flat production output', () => {
   assert.match(viteConfig, /flatPwaAssets = \['service-worker\.js', 'manifest\.webmanifest', 'app-icon\.svg'\]/);
   assert.match(viteConfig, /copyFileSync\(resolve\(projectRoot, file\), resolve\(projectRoot, 'dist', file\)\)/);
-  assert.match(app, /serviceWorker\.register\('\.\/service-worker\.js'\)/);
+  assert.match(mainEntry, /serviceWorker\.register\('\.\/service-worker\.js'\)/);
   assert.match(viteConfig, /apply: 'build'/);
 });
