@@ -8,7 +8,7 @@ The goal is to reduce repetitive drafting work: import coordinates, validate the
 
 ## Project status
 
-**Current stage:** Product specification and project foundation.
+**Current stage:** Interactive prototype with computation, local project storage, drawing annotations and an initial survey-plan layout/PDF workflow.
 
 - Product blueprint: `PRODUCT_BLUEPRINT.md`
 - Technical architecture: `TECHNICAL_ARCHITECTURE.md`
@@ -19,7 +19,7 @@ The goal is to reduce repetitive drafting work: import coordinates, validate the
 - Geometry and traverse computation modules: implemented in `geometry.mjs` and `traverse.mjs`
 - Automated numeric tests: 29 test cases are defined in `computation.test.mjs`; run `npm test` in the project environment before relying on them. Independent survey benchmark review remains outstanding
 - PWA user interface: initial coordinate-entry and plotting workspace implemented
-- True-scale survey-plan PDF export: not yet implemented; current print action is a preview only
+- A4/A3 landscape sheet preview and vector PDF renderer implemented; independent physical-scale validation and licensed-surveyor template review remain outstanding
 - Cloudflare resources: planned, not yet provisioned or connected
 - Regulatory and template validation: requires review by practising licensed surveyors and relevant authorities
 
@@ -48,8 +48,9 @@ The earlier UI prototype is a proof of concept, not the production computation o
 - Initial traverse misclosure reporting and Bowditch/Transit adjustment functions.
 - Editable coordinate rows and segment report.
 - PWA shell and responsive plotting workspace.
+- A4/A3 landscape plan-sheet model, fixed-scale fit checks, configurable title details, SVG preview and vector PDF export.
 
-Configurable survey-plan templates, true-scale vector PDF export and cloud synchronization remain later milestones.
+Basic A4/A3 draft sheet and vector PDF export are implemented. Multi-template support, layout refinements, independent PDF print-measurement validation and cloud synchronization remain outstanding.
 
 Advanced traverse closure, Bowditch and Transit adjustments, verified coordinate transformations, CAD/DXF export, cloud sync and team collaboration are planned for later milestones. Raw field coordinates must remain preserved; adjustment must be a separate, explicit and auditable operation.
 
@@ -104,6 +105,7 @@ surveydraft-ng/
 ├── geometry.mjs
 ├── traverse.mjs
 ├── drawing.mjs
+├── survey-plan.mjs
 ├── project-store.mjs
 ├── computation.test.mjs
 ├── manifest.webmanifest
@@ -185,3 +187,12 @@ Vite writes the generated site to the ignored `dist/` build directory. The Vite 
 - R2 Workers API: https://developers.cloudflare.com/r2/get-started/workers-api/
 - Workers Builds: https://developers.cloudflare.com/workers/ci-cd/builds/
 - Turnstile: https://developers.cloudflare.com/turnstile/get-started/
+
+
+## Survey-plan sheet and scale behaviour
+
+The initial layout milestone currently supports A4 and A3 landscape sheets. The selected scale denominator is converted from the project coordinate unit to physical millimetres on the page. The sheet preview and vector PDF share the same layout model. If the parcel plus coordinate-anchored drawing objects exceed the available drawing frame, PDF export is blocked; the geometry is not silently resized.
+
+The current title block captures property owner, locality, LGA, state, surveyor name, registration number, plan number and survey date. Blank fields are shown as not specified or to be completed rather than invented. North is explicitly labelled as grid north. No surveyor signature, SURCON stamp or certification is generated. The PDF is a draft for professional review, not a certified or lodgement-ready survey plan.
+
+Before using a PDF in a job, print or measure a known test line at 100% / Actual size and compare the resulting dimensions with the selected scale. PDF viewer and printer settings can rescale a page, so do not use Fit to page. Independent surveyor-approved benchmark tests and jurisdiction-specific template review remain required.

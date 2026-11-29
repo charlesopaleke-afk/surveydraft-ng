@@ -42,14 +42,16 @@
 
 **Exit:** User can create and edit a plot and coordinate-anchored contextual drawing. The basic editor and annotation CRUD are implemented; advanced layers, freehand polylines and pan/zoom remain outstanding.
 
-## Milestone 4 — Layout and vector PDF
-- A4/A3 page model.
-- Scale conversion and fit warnings.
-- Border and configurable title block.
-- North arrow, scale bar, coordinate annotations.
-- Vector PDF renderer and physical-scale tests.
+## Milestone 4 — Layout and vector PDF [PARTIALLY IMPLEMENTED]
+- A4/A3 landscape page model with a double-line border is implemented.
+- Scale conversion from project units to page millimetres is implemented.
+- Fit warnings preserve the selected denominator; PDF export is blocked when the drawing does not fit.
+- Editable owner, locality, LGA, state, surveyor, registration, plan number and date fields are implemented.
+- Grid-north arrow, graphical scale, beacon IDs, boundary distances and coordinate-reference note are implemented.
+- SVG sheet preview and vector PDF export are implemented in `survey-plan.mjs`.
+- Three physical layout/PDF tests are defined; independent print measurement and licensed-surveyor review remain outstanding.
 
-**Exit:** PDF passes page-size and physical-scale validation.
+**Exit:** PDF passes independent page-size and physical-scale validation and the template is approved for the intended jurisdiction.
 
 ## Milestone 5 — Cloudflare hosting and cloud persistence
 - Prepare the flat-root React/Vite PWA for Cloudflare Workers + Workers Static Assets.

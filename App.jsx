@@ -13,6 +13,7 @@ import {
   getDrawingCoordinates,
   drawingLineAppearance
 } from './drawing.mjs';
+import { createSurveyPlanModel, renderSurveyPlanSvg, buildSurveyPlanPdf } from './survey-plan.mjs';
 import {
   saveProject,
   listProjects,
@@ -159,6 +160,9 @@ export default function App() {
   const [traverseResult, setTraverseResult] = useState(null);
   const [traverseError, setTraverseError] = useState('');
   const [annotations, setAnnotations] = useState([]);
+  const [planDetails, setPlanDetails] = useState({ propertyOwner: '', locality: '', lga: '', state: '', surveyorName: '', surveyorRegistration: '', planNumber: '', surveyDate: '' });
+  const [pageSize, setPageSize] = useState('A4');
+  const [planScale, setPlanScale] = useState('500');
   const [lineCategory, setLineCategory] = useState('road');
   const [lineLabel, setLineLabel] = useState('EXISTING ROAD');
   const [lineStyle, setLineStyle] = useState('dashed');
@@ -248,6 +252,14 @@ export default function App() {
 
   const summary = polygonResult;
   const segments = summary?.segments ?? [];
+  const planModel = useMemo(() => {
+    if (!summary) return null;
+    try { return createSurveyPlanModel({ points, annotations, unit, pageSize, scale: planScale, crs, crsConfirmed, details: planDetails }); }
+    catch (error) { return { error: error.message }; }
+  }, [summary, points, annotations, unit, pageSize, planScale, crs, crsConfirmed, planDetails]);
+  const planSvgUrl = useMemo(() => planModel && !planModel.error
+    ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(renderSurveyPlanSvg(planModel))
+    : '', [planModel]);
   const annotationValidation = validateDrawingObjects(annotations);
   const validAnnotationCount = annotations.filter(item => validateDrawingObjects([item]).valid).length;
 
@@ -267,7 +279,8 @@ export default function App() {
         crs,
         crsConfirmed,
         points,
-        annotations
+        annotations,
+        planDetails, pageSize, planScale
       });
       setActiveProjectId(record.id);
       setSelectedProjectId(record.id);
@@ -290,6 +303,9 @@ export default function App() {
       setCrsConfirmed(record.crsConfirmed);
       setPoints(record.points);
       setAnnotations(record.annotations ?? []);
+      setPlanDetails(record.planDetails ?? { propertyOwner: '', locality: '', lga: '', state: '', surveyorName: '', surveyorRegistration: '', planNumber: '', surveyDate: '' });
+      setPageSize(record.pageSize ?? 'A4');
+      setPlanScale(String(record.planScale ?? 500));
       setMessage('Opened local project: ' + record.name + '.');
     } catch (error) {
       setMessage('Could not open project: ' + error.message);
@@ -321,7 +337,8 @@ export default function App() {
         crs,
         crsConfirmed,
         points,
-        annotations
+        annotations,
+        planDetails, pageSize, planScale
       });
       const blob = new Blob([json], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
@@ -350,12 +367,34 @@ export default function App() {
       setCrsConfirmed(saved.crsConfirmed);
       setPoints(saved.points);
       setAnnotations(saved.annotations);
+      setPlanDetails(saved.planDetails ?? { propertyOwner: '', locality: '', lga: '', state: '', surveyorName: '', surveyorRegistration: '', planNumber: '', surveyDate: '' });
+      setPageSize(saved.pageSize ?? 'A4');
+      setPlanScale(String(saved.planScale ?? 500));
       await refreshSavedProjects();
       setMessage('Project backup restored: ' + saved.name + '.');
     } catch (error) {
       setMessage('Could not restore backup: ' + error.message);
     } finally {
       event.target.value = '';
+    }
+  };
+
+  const updatePlanDetail = (field, value) => setPlanDetails(current => ({ ...current, [field]: value }));
+
+  const downloadPlanPdf = () => {
+    try {
+      if (!planModel || planModel.error) throw new Error(planModel?.error ?? 'Valid parcel coordinates are required.');
+      const bytes = buildSurveyPlanPdf(planModel);
+      const blob = new Blob([bytes], { type: 'application/pdf' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = (projectName.trim() || 'survey-plan').replace(/[^a-z0-9-_]+/gi, '-') + '-' + pageSize.toLowerCase() + '-1-' + planScale + '.pdf';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      setMessage('Vector PDF exported at the selected paper size and scale. Verify the PDF print dialog uses 100% / actual size and does not apply fit-to-page.');
+    } catch (error) {
+      setMessage('PDF export blocked: ' + error.message);
     }
   };
 
@@ -395,6 +434,7 @@ export default function App() {
     : activeTab === 'details' ? 'Segment report'
     : activeTab === 'drawing' ? 'Drawing editor'
     : activeTab === 'projects' ? 'Saved projects'
+    : activeTab === 'plan' ? 'Survey plan layout'
     : 'Parcel plotting studio';
 
   return (
@@ -409,6 +449,7 @@ export default function App() {
         <button className={'nav-item ' + (activeTab === 'traverse' ? 'active' : '')} onClick={() => setActiveTab('traverse')}>∠ <span>Traverse computation</span></button>
         <button className={'nav-item ' + (activeTab === 'drawing' ? 'active' : '')} onClick={() => setActiveTab('drawing')}>✎ <span>Drawing editor</span></button>
         <button className={'nav-item ' + (activeTab === 'details' ? 'active' : '')} onClick={() => setActiveTab('details')}>▤ <span>Segment report</span></button>
+        <button className={'nav-item ' + (activeTab === 'plan' ? 'active' : '')} onClick={() => setActiveTab('plan')}>▧ <span>Plan layout</span></button>
         <button className={'nav-item ' + (activeTab === 'projects' ? 'active' : '')} onClick={() => setActiveTab('projects')}>▣ <span>Saved projects</span></button>
         <div className="sidebar-bottom">
           <div className="local-status"><span className="status-dot" /> Browser draft session <small>Cloud sync not enabled</small></div>
@@ -427,7 +468,7 @@ export default function App() {
             <button className="button secondary" onClick={() => backupInput.current?.click()}>Restore backup</button>
             <input ref={backupInput} type="file" accept=".json,.surveydraft.json" hidden onChange={restoreProjectBackup} />
             <button className="button secondary" onClick={downloadProjectBackup}>Export backup</button>
-            <button className="button primary" onClick={() => window.print()} disabled={!polygonResult}>Print preview</button>
+            <button className="button primary" onClick={downloadPlanPdf} disabled={!planModel || !!planModel.error || !planModel.fit?.fits}>Export vector PDF</button>
           </div>
         </header>
 
@@ -566,6 +607,42 @@ export default function App() {
             </section>
           </>
         )}
+
+        {activeTab === 'plan' && (
+          <>
+            <section className="panel plan-setup-panel">
+              <div className="panel-heading"><div><strong>Sheet setup and title block</strong><small>Landscape sheet · editable project metadata</small></div><span className="live-pill">Physical page layout</span></div>
+              <div className="plan-settings">
+                <label>Paper size<select value={pageSize} onChange={event => setPageSize(event.target.value)}><option value="A4">A4 landscape · 297 × 210 mm</option><option value="A3">A3 landscape · 420 × 297 mm</option></select></label>
+                <label>Plot scale<select value={planScale} onChange={event => setPlanScale(event.target.value)}>{['250','500','1000','2000','2500','5000','10000'].map(value => <option key={value} value={value}>1:{value}</option>)}</select></label>
+                <label>Property owner<input value={planDetails.propertyOwner} onChange={event => updatePlanDetail('propertyOwner', event.target.value)} placeholder="Name of owner / applicant" /></label>
+                <label>Locality / town<input value={planDetails.locality} onChange={event => updatePlanDetail('locality', event.target.value)} placeholder="Village, town or layout" /></label>
+                <label>Local Government Area<input value={planDetails.lga} onChange={event => updatePlanDetail('lga', event.target.value)} placeholder="LGA" /></label>
+                <label>State<input value={planDetails.state} onChange={event => updatePlanDetail('state', event.target.value)} placeholder="State" /></label>
+                <label>Surveyor's name<input value={planDetails.surveyorName} onChange={event => updatePlanDetail('surveyorName', event.target.value)} placeholder="Licensed surveyor's name" /></label>
+                <label>Registration number<input value={planDetails.surveyorRegistration} onChange={event => updatePlanDetail('surveyorRegistration', event.target.value)} placeholder="Verify before use" /></label>
+                <label>Plan number<input value={planDetails.planNumber} onChange={event => updatePlanDetail('planNumber', event.target.value)} placeholder="Enter approved plan number" /></label>
+                <label>Survey date<input type="date" value={planDetails.surveyDate} onChange={event => updatePlanDetail('surveyDate', event.target.value)} /></label>
+              </div>
+              {planModel?.error && <p className="error-text">{planModel.error}</p>}
+              {planModel && !planModel.error && (
+                <div className={planModel.fit.fits ? 'plan-fit-status fit' : 'plan-fit-status no-fit'}>
+                  <strong>{planModel.fit.fits ? 'Scale fits the sheet' : 'Selected scale does not fit this sheet'}</strong>
+                  <span>Geometry at 1:{planModel.scale}: {planModel.fit.drawnWidthMm.toFixed(1)} × {planModel.fit.drawnHeightMm.toFixed(1)} mm</span>
+                  <span>Available drawing area: {planModel.fit.availableWidthMm.toFixed(1)} × {planModel.fit.availableHeightMm.toFixed(1)} mm</span>
+                  {!planModel.fit.fits && <span>Choose A3 or a larger scale denominator. The app will not shrink the drawing to force a fit.</span>}
+                </div>
+              )}
+              <div className="plan-preview-actions"><button className="button primary" onClick={downloadPlanPdf} disabled={!planModel || !!planModel.error || !planModel.fit?.fits}>Export vector PDF</button><small>Print at 100% / Actual size. Do not select “Fit to page”.</small></div>
+            </section>
+            <section className="panel plan-preview-panel">
+              <div className="panel-heading"><div><strong>Survey plan sheet preview</strong><small>{pageSize} landscape · millimetre page model · grid north</small></div><span className="live-pill">1:{planScale}</span></div>
+              {planSvgUrl ? <div className="plan-preview-canvas"><img src={planSvgUrl} alt="Survey plan sheet preview at the selected paper size and scale" /></div> : <p className="subtle-text">Resolve the coordinate inputs to generate the plan sheet preview.</p>}
+              <p className="plan-review-note">Draft layout only. It does not create a professional signature, SURCON seal or certification. Confirm the jurisdiction-specific title block, coordinate reference, calculations and all annotations with the responsible licensed surveyor before use.</p>
+            </section>
+          </>
+        )}
+
         {activeTab === 'details' && (
           <section className="panel report-panel">
             <div className="panel-heading"><div><strong>Boundary segment report</strong><small>Whole-circle azimuth is measured clockwise from grid north</small></div></div>

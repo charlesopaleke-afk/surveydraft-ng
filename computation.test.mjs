@@ -291,7 +291,7 @@ test('project snapshot preserves raw points and drawing annotations', () => {
   });
   assert.equal(record.points[0].easting, 100);
   assert.equal(record.annotations[0].start.easting, 90);
-  assert.equal(record.schemaVersion, 1);
+  assert.equal(record.schemaVersion, 2);
 });
 
 test('project backup exports and imports a versioned JSON record', () => {
@@ -333,4 +333,56 @@ test('project record rejects unnamed projects and missing coordinate arrays', as
   const { createProjectRecord } = await import('./project-store.mjs');
   assert.throws(() => createProjectRecord({ name: '', points: [], annotations: [] }), /project name is required/);
   assert.throws(() => createProjectRecord({ name: 'Missing points', annotations: [] }), /coordinates must be an array/);
+});
+
+
+test('survey sheet uses physical millimetres at the selected scale', async () => {
+  const { createSurveyPlanModel, buildSurveyPlanPdf } = await import('./survey-plan.mjs');
+  const model = createSurveyPlanModel({
+    points: [
+      { id: 'A', easting: 500000, northing: 760000 },
+      { id: 'B', easting: 500020, northing: 760000 },
+      { id: 'C', easting: 500020, northing: 759980 },
+      { id: 'D', easting: 500000, northing: 759980 }
+    ],
+    unit: 'm', pageSize: 'A4', scale: 500,
+    crs: 'UTM Zone 31N', crsConfirmed: true
+  });
+  assert.equal(model.fit.fits, true);
+  assert.ok(Math.abs((model.parcelPagePoints[1].x - model.parcelPagePoints[0].x) - 40) < 1e-8);
+  const pdf = buildSurveyPlanPdf(model);
+  assert.equal(new TextDecoder().decode(pdf.slice(0, 8)), '%PDF-1.4');
+  const pdfText = new TextDecoder().decode(pdf);
+  assert.match(pdfText, /\/MediaBox \[0 0 841\.8898 595\.2756\]/);
+  assert.match(pdfText, /DRAFT FOR PROFESSIONAL REVIEW/);
+});
+
+test('survey sheet blocks export rather than auto-shrinking at an unfit scale', async () => {
+  const { createSurveyPlanModel, buildSurveyPlanPdf } = await import('./survey-plan.mjs');
+  const model = createSurveyPlanModel({
+    points: [
+      { id: 'A', easting: 0, northing: 0 },
+      { id: 'B', easting: 500, northing: 0 },
+      { id: 'C', easting: 500, northing: 100 },
+      { id: 'D', easting: 0, northing: 100 }
+    ],
+    unit: 'm', pageSize: 'A4', scale: 500
+  });
+  assert.equal(model.fit.fits, false);
+  assert.throws(() => buildSurveyPlanPdf(model), /do not fit this sheet/);
+});
+
+test('survey sheet converts feet to metres before applying the plotted scale', async () => {
+  const { createSurveyPlanModel } = await import('./survey-plan.mjs');
+  const model = createSurveyPlanModel({
+    points: [
+      { id: 'A', easting: 0, northing: 0 },
+      { id: 'B', easting: 100, northing: 0 },
+      { id: 'C', easting: 100, northing: 100 },
+      { id: 'D', easting: 0, northing: 100 }
+    ],
+    unit: 'ft', pageSize: 'A3', scale: 500
+  });
+  const paperEdge = model.parcelPagePoints[1].x - model.parcelPagePoints[0].x;
+  assert.ok(Math.abs(paperEdge - 60.96) < 1e-8);
 });
