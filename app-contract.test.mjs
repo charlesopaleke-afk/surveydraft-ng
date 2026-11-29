@@ -245,3 +245,13 @@ test('Vite copies stable PWA shell files into the flat production output', () =>
   assert.match(mainEntry, /serviceWorker\.register\('\.\/service-worker\.js'\)/);
   assert.match(viteConfig, /apply: 'build'/);
 });
+
+
+test('saved project list hydrates from IndexedDB when the app starts', () => {
+  const startupLoad = app.slice(app.indexOf('const refreshSavedProjects'), app.indexOf('const saveCurrentProject'));
+  assert.match(startupLoad, /useEffect\(\(\) => \{\s*let cancelled = false;\s*listProjects\(\)/);
+  assert.match(startupLoad, /setSavedProjects\(projects\)/);
+  assert.match(startupLoad, /setStorageAvailable\(true\)/);
+  assert.match(startupLoad, /return \(\) => \{ cancelled = true; \}/);
+  assert.match(startupLoad, /Could not load saved projects:/);
+});
