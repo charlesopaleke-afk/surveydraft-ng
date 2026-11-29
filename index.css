@@ -83,3 +83,10 @@
 .plot-vertex-handle{cursor:grab;pointer-events:all;touch-action:none;vector-effect:non-scaling-stroke}
 .plot-vertex-handle:active{cursor:grabbing}
 .plot-vertex-handle:focus{outline:none;stroke:#d28b28;stroke-width:3.5}
+
+
+/* Local project auto-save feedback */
+.auto-save-note{display:block;margin-top:5px;font-size:9px;line-height:1.4;color:#71858f}
+.auto-save-note.pending,.auto-save-note.saving{color:#8a641e}
+.auto-save-note.saved{color:#28764f}
+.auto-save-note.error{color:#a34841}

@@ -218,3 +218,20 @@ test('opening a project from the saved-project list also resets annotation histo
   assert.equal((app.match(/setAnnotations\(record\.annotations \?\? \[\]\)/g) ?? []).length, 0);
   assert.ok(app.includes('annotationHistoryRef.current = { past: [], future: [] }'));
 });
+
+test('existing saved projects auto-save edits after a short debounce and cancel stale timers', () => {
+  assert.ok(app.includes("const [autoSaveStatus, setAutoSaveStatus] = useState('not-saved')"));
+  assert.ok(app.includes("}, 800);"));
+  assert.ok(app.includes('return () => window.clearTimeout(timeoutId)'));
+  assert.ok(app.includes('id: activeProjectId'));
+  assert.ok(app.includes('layers: drawingLayers'));
+  assert.ok(app.includes('activeProjectId, projectName, unit, crs, crsConfirmed, points, annotations'));
+});
+
+test('new unsaved drafts do not auto-save before the user creates a local project', () => {
+  assert.ok(app.includes('if (!activeProjectId) {'));
+  assert.ok(app.includes("setAutoSaveStatus('not-saved')"));
+  assert.ok(app.includes('Save this project once to enable automatic saving.'));
+  assert.ok(app.includes('All changes saved on this device.'));
+  assert.ok(app.includes('Auto-save failed'));
+});

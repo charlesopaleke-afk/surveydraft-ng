@@ -27,6 +27,7 @@
 - Manual coordinate entry/editing is implemented in the plotting workspace.
 - Point sequencing and validation UI.
 - IndexedDB project save/open/delete is implemented in `project-store.mjs`.
+- Once a project is first saved manually, subsequent coordinate, drawing, layer and plan-setting edits auto-save to that project after an 800 ms idle debounce; stale debounce timers are cancelled as further edits arrive.
 - Versioned JSON project backup export/restore is implemented.
 - Project model versioning exists; cloud synchronization remains outstanding.
 
@@ -44,9 +45,9 @@
 - Pointer coordinates are transformed back into project coordinate space. Zero-length line segments and duplicate adjacent polyline vertices are rejected.
 - Parcel field coordinates are not directly draggable from the contextual drawing editor; raw survey coordinates remain separate from illustrative annotations.
 - Screen-only zoom in/out, fit-to-view and pointer-drag panning are implemented; project coordinates and PDF page scale are unchanged.
-- Twenty-six app-contract tests cover layer/polyline editing, coordinate conversion, edit-mode isolation, project persistence, PDF export and viewport wiring.
+- Twenty-eight app-contract tests cover layer/polyline editing, coordinate conversion, edit-mode isolation, project persistence, PDF export and viewport wiring.
 
-**Exit:** User can create and directly edit contextual linework independently from surveyed parcel coordinates. Browser-level pointer interactions, touch behaviour, persistence and printed PDF validation remain required. The combined Node.js suite defines 75 computation and app-contract tests.
+**Exit:** User can create and directly edit contextual linework independently from surveyed parcel coordinates. Browser-level pointer interactions, touch behaviour, persistence and printed PDF validation remain required. The combined Node.js suite defines 77 computation and app-contract tests.
 
 ## Milestone 4 — Layout and vector PDF [PARTIALLY IMPLEMENTED]
 - A4/A3 landscape page model with a double-line border is implemented.

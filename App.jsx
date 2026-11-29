@@ -373,6 +373,8 @@ export default function App() {
   const [annotationErrors, setAnnotationErrors] = useState([]);
   const [directEditEnabled, setDirectEditEnabled] = useState(false);
   const [activeProjectId, setActiveProjectId] = useState(null);
+  const [autoSaveStatus, setAutoSaveStatus] = useState('not-saved');
+  const [autoSaveError, setAutoSaveError] = useState('');
   const [savedProjects, setSavedProjects] = useState([]);
   const [selectedProjectId, setSelectedProjectId] = useState('');
   const [storageAvailable, setStorageAvailable] = useState(true);
@@ -574,9 +576,13 @@ export default function App() {
       setActiveProjectId(record.id);
       setSelectedProjectId(record.id);
       await refreshSavedProjects();
+      setAutoSaveStatus('saved');
+      setAutoSaveError('');
       setMessage('Project saved in this browser: ' + record.name + '.');
     } catch (error) {
       setStorageAvailable(false);
+      setAutoSaveStatus('error');
+      setAutoSaveError(error.message);
       setMessage('Could not save project: ' + error.message);
     }
   };
@@ -677,6 +683,55 @@ export default function App() {
   };
 
   const updatePlanDetail = (field, value) => setPlanDetails(current => ({ ...current, [field]: value }));
+
+  useEffect(() => {
+    if (!activeProjectId) {
+      setAutoSaveStatus('not-saved');
+      setAutoSaveError('');
+      return undefined;
+    }
+
+    setAutoSaveStatus('pending');
+    setAutoSaveError('');
+    const timeoutId = window.setTimeout(async () => {
+      setAutoSaveStatus('saving');
+      try {
+        await saveProject({
+          id: activeProjectId,
+          name: projectName,
+          unit,
+          crs,
+          crsConfirmed,
+          points,
+          annotations,
+          planDetails,
+          pageSize,
+          planScale,
+          templateId,
+          planTitle,
+          scaleFactorNote,
+          includeCoordinateSchedule,
+          planOffsetXmm,
+          planOffsetYmm,
+          layers: drawingLayers
+        });
+        setAutoSaveStatus('saved');
+        setAutoSaveError('');
+        setSavedProjects(await listProjects());
+        setStorageAvailable(true);
+      } catch (error) {
+        setAutoSaveStatus('error');
+        setAutoSaveError(error.message);
+        setStorageAvailable(false);
+      }
+    }, 800);
+
+    return () => window.clearTimeout(timeoutId);
+  }, [
+    activeProjectId, projectName, unit, crs, crsConfirmed, points, annotations,
+    planDetails, pageSize, planScale, templateId, planTitle, scaleFactorNote,
+    includeCoordinateSchedule, planOffsetXmm, planOffsetYmm, drawingLayers
+  ]);
 
   const downloadPlanPdf = () => {
     try {
@@ -918,7 +973,18 @@ export default function App() {
           <label className="confirm-crs"><input type="checkbox" checked={crsConfirmed} onChange={event => setCrsConfirmed(event.target.checked)} /> I confirm this CRS selection is from the field/job records</label>
         </section>
         <section className="saved-project-strip">
-          <div><strong>Local project storage</strong><small>{storageAvailable ? 'Projects are saved only in this browser until cloud sync is implemented.' : 'Browser storage is unavailable in this context.'}</small></div>
+          <div>
+            <strong>Local project storage</strong>
+            <small>{storageAvailable ? 'Projects are saved only in this browser until cloud sync is implemented.' : 'Browser storage is unavailable in this context.'}</small>
+            <small className={'auto-save-note ' + autoSaveStatus} role="status" title={autoSaveError}>
+              {!activeProjectId ? 'Save this project once to enable automatic saving.' :
+                autoSaveStatus === 'pending' ? 'Changes detected · auto-save in progress…' :
+                autoSaveStatus === 'saving' ? 'Saving changes…' :
+                autoSaveStatus === 'saved' ? 'All changes saved on this device.' :
+                autoSaveStatus === 'error' ? 'Auto-save failed · ' + autoSaveError :
+                'Automatic saving is enabled.'}
+            </small>
+          </div>
           <div className="saved-project-controls">
             <select value={selectedProjectId} onChange={event => setSelectedProjectId(event.target.value)} aria-label="Select a saved survey project">
               <option value="">Choose saved project…</option>
