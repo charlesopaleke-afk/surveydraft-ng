@@ -205,3 +205,10 @@ test('drawing editor exposes accessible undo and redo buttons', () => {
   assert.ok(app.includes('disabled={!annotationHistory.canUndo}'));
   assert.ok(app.includes('disabled={!annotationHistory.canRedo}'));
 });
+
+test('arrow-key vertex nudges are recorded as individual undoable drawing edits', () => {
+  assert.ok(app.includes('onAnnotationEditStart?.();'));
+  assert.ok(app.includes('onAnnotationMove?.(annotation.id, index, {'));
+  assert.ok(app.includes('onAnnotationEditEnd?.();'));
+  assert.ok(app.includes('ArrowLeft: [-1, 0]'));
+});

@@ -230,10 +230,12 @@ function Plot({ points, result, annotations = [], layers = [], editable = false,
           if (!offset) return;
           event.preventDefault();
           const unitStep = 1 / (view.scale * view.zoom);
+          onAnnotationEditStart?.();
           onAnnotationMove?.(annotation.id, index, {
             easting: Number(point.easting) + offset[0] * unitStep,
             northing: Number(point.northing) + offset[1] * unitStep
           });
+          onAnnotationEditEnd?.();
         }}
       />;
     });
