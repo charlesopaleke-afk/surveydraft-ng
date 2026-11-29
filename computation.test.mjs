@@ -388,3 +388,97 @@ test('survey sheet converts feet to metres before applying the plotted scale', a
   const paperEdge = model.parcelPagePoints[1].x - model.parcelPagePoints[0].x;
   assert.ok(Math.abs(paperEdge - 60.96) < 1e-8);
 });
+
+
+test('survey plan templates configure title block profiles and editable headings', async () => {
+  const { createSurveyPlanModel } = await import('./survey-plan.mjs');
+  const compact = createSurveyPlanModel({ points: square, unit: 'm', templateId: 'compact', planTitle: 'BOUNDARY SURVEY' });
+  const expanded = createSurveyPlanModel({ points: square, unit: 'm', templateId: 'expanded' });
+  assert.equal(compact.templateId, 'compact');
+  assert.equal(compact.template.titleBlockHeight, 23);
+  assert.equal(expanded.template.titleBlockHeight, 32);
+  assert.ok(compact.commands.some(command => command.type === 'text' && command.text === 'BOUNDARY SURVEY'));
+  assert.throws(() => createSurveyPlanModel({ points: square, templateId: 'unregistered' }), /supported survey-plan template/);
+});
+
+test('page-space placement offsets move the drawing without changing the plotted scale', async () => {
+  const { createSurveyPlanModel } = await import('./survey-plan.mjs');
+  const centered = createSurveyPlanModel({ points: square, unit: 'm', pageSize: 'A4', scale: 500, includeCoordinateSchedule: false });
+  const shifted = createSurveyPlanModel({
+    points: square, unit: 'm', pageSize: 'A4', scale: 500,
+    includeCoordinateSchedule: false, placement: { xMm: 5, yMm: -3 }
+  });
+  close(shifted.parcelPagePoints[0].x - centered.parcelPagePoints[0].x, 5);
+  close(shifted.parcelPagePoints[0].y - centered.parcelPagePoints[0].y, -3);
+  close(
+    shifted.parcelPagePoints[1].x - shifted.parcelPagePoints[0].x,
+    centered.parcelPagePoints[1].x - centered.parcelPagePoints[0].x
+  );
+  const pushedOut = createSurveyPlanModel({
+    points: square, unit: 'm', pageSize: 'A4', scale: 500,
+    includeCoordinateSchedule: false, placement: { xMm: 150, yMm: 0 }
+  });
+  assert.equal(pushedOut.fit.xFits, false);
+  assert.equal(pushedOut.fit.fits, false);
+});
+
+test('coordinate schedule prints the entered point IDs and coordinate headings', async () => {
+  const { createSurveyPlanModel } = await import('./survey-plan.mjs');
+  const points = square.map((point, index) => ({ ...point, beaconId: 'BM-0' + (index + 1) }));
+  const model = createSurveyPlanModel({ points, unit: 'm', includeCoordinateSchedule: true });
+  const labels = model.commands.filter(command => command.type === 'text').map(command => command.text);
+  assert.equal(model.schedule.enabled, true);
+  assert.equal(model.schedule.fits, true);
+  assert.ok(labels.includes('BEACON'));
+  assert.ok(labels.includes('EASTING (m)'));
+  assert.ok(labels.includes('NORTHING (m)'));
+  assert.ok(labels.includes('BM-01'));
+  assert.ok(labels.includes('BM-04'));
+});
+
+test('coordinate schedule refuses over 30 vertices instead of silently omitting points', async () => {
+  const { createSurveyPlanModel, buildSurveyPlanPdf } = await import('./survey-plan.mjs');
+  const points = Array.from({ length: 31 }, (_, index) => {
+    const angle = (Math.PI * 2 * index) / 31;
+    return { id: 'P' + (index + 1), easting: Math.cos(angle) * 5, northing: Math.sin(angle) * 5 };
+  });
+  const withSchedule = createSurveyPlanModel({ points, unit: 'm', scale: 2500, includeCoordinateSchedule: true });
+  assert.equal(withSchedule.schedule.fits, false);
+  assert.equal(withSchedule.fit.fits, false);
+  assert.throws(() => buildSurveyPlanPdf(withSchedule), /do not fit this sheet/);
+  const withoutSchedule = createSurveyPlanModel({ points, unit: 'm', scale: 2500, includeCoordinateSchedule: false });
+  assert.equal(withoutSchedule.schedule.enabled, false);
+  assert.equal(withoutSchedule.fit.scheduleFits, true);
+});
+
+test('scale-factor notes are printed as entered and are not derived by the plan engine', async () => {
+  const { createSurveyPlanModel, renderSurveyPlanSvg } = await import('./survey-plan.mjs');
+  const model = createSurveyPlanModel({
+    points: square, unit: 'm', includeCoordinateSchedule: false,
+    scaleFactorNote: 'JOB NOTE: 0.9998 — verified externally'
+  });
+  const svg = renderSurveyPlanSvg(model);
+  assert.ok(svg.includes('SCALE FACTOR / VECTOR NOTE: JOB NOTE: 0.9998'));
+  assert.equal(model.scaleFactorNote, 'JOB NOTE: 0.9998 — verified externally');
+});
+
+test('saved project records retain template and page-placement settings', async () => {
+  const { createProjectRecord } = await import('./project-store.mjs');
+  const record = createProjectRecord({
+    name: 'Template project',
+    points: square,
+    annotations: [],
+    templateId: 'expanded',
+    planTitle: 'AS-BUILT SURVEY',
+    scaleFactorNote: 'verified by surveyor',
+    includeCoordinateSchedule: false,
+    planOffsetXmm: 4.5,
+    planOffsetYmm: -2
+  });
+  assert.equal(record.schemaVersion, 3);
+  assert.equal(record.templateId, 'expanded');
+  assert.equal(record.planTitle, 'AS-BUILT SURVEY');
+  assert.equal(record.includeCoordinateSchedule, false);
+  assert.equal(record.planOffsetXmm, 4.5);
+  assert.equal(record.planOffsetYmm, -2);
+});

@@ -13,7 +13,7 @@ import {
   getDrawingCoordinates,
   drawingLineAppearance
 } from './drawing.mjs';
-import { createSurveyPlanModel, renderSurveyPlanSvg, buildSurveyPlanPdf } from './survey-plan.mjs';
+import { createSurveyPlanModel, renderSurveyPlanSvg, buildSurveyPlanPdf, SURVEY_PLAN_TEMPLATES } from './survey-plan.mjs';
 import {
   saveProject,
   listProjects,
@@ -163,6 +163,12 @@ export default function App() {
   const [planDetails, setPlanDetails] = useState({ propertyOwner: '', locality: '', lga: '', state: '', surveyorName: '', surveyorRegistration: '', planNumber: '', surveyDate: '' });
   const [pageSize, setPageSize] = useState('A4');
   const [planScale, setPlanScale] = useState('500');
+  const [templateId, setTemplateId] = useState('standard');
+  const [planTitle, setPlanTitle] = useState('SURVEY PLAN');
+  const [scaleFactorNote, setScaleFactorNote] = useState('');
+  const [includeCoordinateSchedule, setIncludeCoordinateSchedule] = useState(true);
+  const [planOffsetXmm, setPlanOffsetXmm] = useState('0');
+  const [planOffsetYmm, setPlanOffsetYmm] = useState('0');
   const [lineCategory, setLineCategory] = useState('road');
   const [lineLabel, setLineLabel] = useState('EXISTING ROAD');
   const [lineStyle, setLineStyle] = useState('dashed');
@@ -254,9 +260,13 @@ export default function App() {
   const segments = summary?.segments ?? [];
   const planModel = useMemo(() => {
     if (!summary) return null;
-    try { return createSurveyPlanModel({ points, annotations, unit, pageSize, scale: planScale, crs, crsConfirmed, details: planDetails }); }
+    try { return createSurveyPlanModel({
+      points, annotations, unit, pageSize, scale: planScale, crs, crsConfirmed, details: planDetails,
+      templateId, planTitle, scaleFactorNote, includeCoordinateSchedule,
+      placement: { xMm: planOffsetXmm, yMm: planOffsetYmm }
+    }); }
     catch (error) { return { error: error.message }; }
-  }, [summary, points, annotations, unit, pageSize, planScale, crs, crsConfirmed, planDetails]);
+  }, [summary, points, annotations, unit, pageSize, planScale, crs, crsConfirmed, planDetails, templateId, planTitle, scaleFactorNote, includeCoordinateSchedule, planOffsetXmm, planOffsetYmm]);
   const planSvgUrl = useMemo(() => planModel && !planModel.error
     ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(renderSurveyPlanSvg(planModel))
     : '', [planModel]);
@@ -280,7 +290,7 @@ export default function App() {
         crsConfirmed,
         points,
         annotations,
-        planDetails, pageSize, planScale
+        planDetails, pageSize, planScale, templateId, planTitle, scaleFactorNote, includeCoordinateSchedule, planOffsetXmm, planOffsetYmm
       });
       setActiveProjectId(record.id);
       setSelectedProjectId(record.id);
@@ -305,7 +315,7 @@ export default function App() {
       setAnnotations(record.annotations ?? []);
       setPlanDetails(record.planDetails ?? { propertyOwner: '', locality: '', lga: '', state: '', surveyorName: '', surveyorRegistration: '', planNumber: '', surveyDate: '' });
       setPageSize(record.pageSize ?? 'A4');
-      setPlanScale(String(record.planScale ?? 500));
+      setPlanScale(String(record.planScale ?? 500)); setTemplateId(record.templateId ?? 'standard'); setPlanTitle(record.planTitle ?? 'SURVEY PLAN'); setScaleFactorNote(record.scaleFactorNote ?? ''); setIncludeCoordinateSchedule(record.includeCoordinateSchedule !== false); setPlanOffsetXmm(String(record.planOffsetXmm ?? 0)); setPlanOffsetYmm(String(record.planOffsetYmm ?? 0));
       setMessage('Opened local project: ' + record.name + '.');
     } catch (error) {
       setMessage('Could not open project: ' + error.message);
@@ -338,7 +348,7 @@ export default function App() {
         crsConfirmed,
         points,
         annotations,
-        planDetails, pageSize, planScale
+        planDetails, pageSize, planScale, templateId, planTitle, scaleFactorNote, includeCoordinateSchedule, planOffsetXmm, planOffsetYmm
       });
       const blob = new Blob([json], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
@@ -370,6 +380,12 @@ export default function App() {
       setPlanDetails(saved.planDetails ?? { propertyOwner: '', locality: '', lga: '', state: '', surveyorName: '', surveyorRegistration: '', planNumber: '', surveyDate: '' });
       setPageSize(saved.pageSize ?? 'A4');
       setPlanScale(String(saved.planScale ?? 500));
+      setTemplateId(saved.templateId ?? 'standard');
+      setPlanTitle(saved.planTitle ?? 'SURVEY PLAN');
+      setScaleFactorNote(saved.scaleFactorNote ?? '');
+      setIncludeCoordinateSchedule(saved.includeCoordinateSchedule !== false);
+      setPlanOffsetXmm(String(saved.planOffsetXmm ?? 0));
+      setPlanOffsetYmm(String(saved.planOffsetYmm ?? 0));
       await refreshSavedProjects();
       setMessage('Project backup restored: ' + saved.name + '.');
     } catch (error) {
@@ -613,6 +629,8 @@ export default function App() {
             <section className="panel plan-setup-panel">
               <div className="panel-heading"><div><strong>Sheet setup and title block</strong><small>Landscape sheet · editable project metadata</small></div><span className="live-pill">Physical page layout</span></div>
               <div className="plan-settings">
+                <label>Template profile<select value={templateId} onChange={event => setTemplateId(event.target.value)}>{Object.values(SURVEY_PLAN_TEMPLATES).map(template => <option key={template.id} value={template.id}>{template.label}</option>)}</select></label>
+                <label>Plan title<input value={planTitle} onChange={event => setPlanTitle(event.target.value)} placeholder="SURVEY PLAN" /></label>
                 <label>Paper size<select value={pageSize} onChange={event => setPageSize(event.target.value)}><option value="A4">A4 landscape · 297 × 210 mm</option><option value="A3">A3 landscape · 420 × 297 mm</option></select></label>
                 <label>Plot scale<select value={planScale} onChange={event => setPlanScale(event.target.value)}>{['250','500','1000','2000','2500','5000','10000'].map(value => <option key={value} value={value}>1:{value}</option>)}</select></label>
                 <label>Property owner<input value={planDetails.propertyOwner} onChange={event => updatePlanDetail('propertyOwner', event.target.value)} placeholder="Name of owner / applicant" /></label>
@@ -623,6 +641,10 @@ export default function App() {
                 <label>Registration number<input value={planDetails.surveyorRegistration} onChange={event => updatePlanDetail('surveyorRegistration', event.target.value)} placeholder="Verify before use" /></label>
                 <label>Plan number<input value={planDetails.planNumber} onChange={event => updatePlanDetail('planNumber', event.target.value)} placeholder="Enter approved plan number" /></label>
                 <label>Survey date<input type="date" value={planDetails.surveyDate} onChange={event => updatePlanDetail('surveyDate', event.target.value)} /></label>
+                <label>Scale-factor / vector note<input value={scaleFactorNote} onChange={event => setScaleFactorNote(event.target.value)} placeholder="Optional verified job note; not calculated" /></label>
+                <label>Horizontal page shift (mm)<input type="number" step="0.5" value={planOffsetXmm} onChange={event => setPlanOffsetXmm(event.target.value)} /></label>
+                <label>Vertical page shift (mm)<input type="number" step="0.5" value={planOffsetYmm} onChange={event => setPlanOffsetYmm(event.target.value)} /></label>
+                <label className="plan-checkbox"><input type="checkbox" checked={includeCoordinateSchedule} onChange={event => setIncludeCoordinateSchedule(event.target.checked)} /> Include coordinate schedule on PDF</label>
               </div>
               {planModel?.error && <p className="error-text">{planModel.error}</p>}
               {planModel && !planModel.error && (
@@ -630,10 +652,24 @@ export default function App() {
                   <strong>{planModel.fit.fits ? 'Scale fits the sheet' : 'Selected scale does not fit this sheet'}</strong>
                   <span>Geometry at 1:{planModel.scale}: {planModel.fit.drawnWidthMm.toFixed(1)} × {planModel.fit.drawnHeightMm.toFixed(1)} mm</span>
                   <span>Available drawing area: {planModel.fit.availableWidthMm.toFixed(1)} × {planModel.fit.availableHeightMm.toFixed(1)} mm</span>
-                  {!planModel.fit.fits && <span>Choose A3 or a larger scale denominator. The app will not shrink the drawing to force a fit.</span>}
+                  <span>Page shift: X {planModel.fit.offsetXmm.toFixed(1)} mm · Y {planModel.fit.offsetYmm.toFixed(1)} mm</span>
+                  {includeCoordinateSchedule && <span>Coordinate schedule: {planModel.schedule.fits ? points.length + ' points in ' + planModel.schedule.groups + ' column group(s)' : 'The sheet schedule supports up to 30 points.'}</span>}
+                  {!planModel.fit.xFits || !planModel.fit.yFits ? <span>Geometry is outside the drawing frame. Adjust the page shifts, use A3 or select a smaller plotted scale.</span> : null}
+                  {!planModel.fit.fits && <span>Scale is never changed automatically to force a fit.</span>}
                 </div>
               )}
               <div className="plan-preview-actions"><button className="button primary" onClick={downloadPlanPdf} disabled={!planModel || !!planModel.error || !planModel.fit?.fits}>Export vector PDF</button><small>Print at 100% / Actual size. Do not select “Fit to page”.</small></div>
+            </section>
+            <section className="panel coordinate-schedule-editor">
+              <div className="panel-heading"><div><strong>Coordinate schedule</strong><small>Original entered point coordinates · {points.length} vertices</small></div><span className="live-pill">{includeCoordinateSchedule ? 'Included in PDF' : 'Preview only'}</span></div>
+              <div className="report-table-wrap"><table className="report-table">
+                <thead><tr><th>Point / beacon</th><th>Easting ({unit})</th><th>Northing ({unit})</th></tr></thead>
+                <tbody>{points.map((point, index) => <tr key={point.id + '-' + index}>
+                  <td>{point.beaconId || point.id || 'P' + (index + 1)}</td>
+                  <td>{finiteCoord(point.easting)}</td><td>{finiteCoord(point.northing)}</td>
+                </tr>)}</tbody>
+              </table></div>
+              <p className="subtle-text">The schedule uses the coordinates currently entered in the project. It does not transform, adjust or correct them.</p>
             </section>
             <section className="panel plan-preview-panel">
               <div className="panel-heading"><div><strong>Survey plan sheet preview</strong><small>{pageSize} landscape · millimetre page model · grid north</small></div><span className="live-pill">1:{planScale}</span></div>
@@ -663,7 +699,7 @@ export default function App() {
               <div className="saved-project-list">{savedProjects.map(project => <div className="saved-project-row" key={project.id}>
                 <div><strong>{project.name}</strong><small>{project.pointCount} coordinate points · Updated {new Date(project.updatedAt).toLocaleString()}</small></div>
                 <div className="saved-project-actions">
-                  <button className="button secondary" onClick={() => { setSelectedProjectId(project.id); getProject(project.id).then(record => { setActiveProjectId(record.id); setProjectName(record.name); setUnit(record.unit); setCrs(record.crs); setCrsConfirmed(record.crsConfirmed); setPoints(record.points); setAnnotations(record.annotations ?? []); setPlanDetails(record.planDetails ?? { propertyOwner: '', locality: '', lga: '', state: '', surveyorName: '', surveyorRegistration: '', planNumber: '', surveyDate: '' }); setPageSize(record.pageSize ?? 'A4'); setPlanScale(String(record.planScale ?? 500)); setMessage('Opened local project: ' + record.name + '.'); }).catch(error => setMessage(error.message)); }}>Open</button>
+                  <button className="button secondary" onClick={() => { setSelectedProjectId(project.id); getProject(project.id).then(record => { setActiveProjectId(record.id); setProjectName(record.name); setUnit(record.unit); setCrs(record.crs); setCrsConfirmed(record.crsConfirmed); setPoints(record.points); setAnnotations(record.annotations ?? []); setPlanDetails(record.planDetails ?? { propertyOwner: '', locality: '', lga: '', state: '', surveyorName: '', surveyorRegistration: '', planNumber: '', surveyDate: '' }); setPageSize(record.pageSize ?? 'A4'); setPlanScale(String(record.planScale ?? 500)); setTemplateId(record.templateId ?? 'standard'); setPlanTitle(record.planTitle ?? 'SURVEY PLAN'); setScaleFactorNote(record.scaleFactorNote ?? ''); setIncludeCoordinateSchedule(record.includeCoordinateSchedule !== false); setPlanOffsetXmm(String(record.planOffsetXmm ?? 0)); setPlanOffsetYmm(String(record.planOffsetYmm ?? 0)); setMessage('Opened local project: ' + record.name + '.'); }).catch(error => setMessage(error.message)); }}>Open</button>
                   <button className="button danger" onClick={async () => { if (!window.confirm('Delete ' + project.name + ' from this browser?')) return; await deleteProject(project.id); if (activeProjectId === project.id) setActiveProjectId(null); setSavedProjects(await listProjects()); setMessage('Project deleted.'); }}>Delete</button>
                 </div>
               </div>)}</div>}
@@ -702,6 +738,10 @@ export default function App() {
       </main>
     </div>
   );
+}
+
+function finiteCoord(value) {
+  return Number.isFinite(Number(value)) && value !== '' ? Number(value).toFixed(3) : '—';
 }
 
 function Metric({ label, value, unit, note }) {

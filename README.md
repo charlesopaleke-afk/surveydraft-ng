@@ -17,7 +17,7 @@ The goal is to reduce repetitive drafting work: import coordinates, validate the
 - Development roadmap: `ROADMAP.md`
 - Product decisions: `DECISIONS.md`
 - Geometry and traverse computation modules: implemented in `geometry.mjs` and `traverse.mjs`
-- Automated numeric tests: 29 test cases are defined in `computation.test.mjs`; run `npm test` in the project environment before relying on them. Independent survey benchmark review remains outstanding
+- Automated numeric tests: 35 test cases are defined in `computation.test.mjs`; run `npm test` in the project environment before relying on them. Independent survey benchmark review remains outstanding
 - PWA user interface: initial coordinate-entry and plotting workspace implemented
 - A4/A3 landscape sheet preview and vector PDF renderer implemented; independent physical-scale validation and licensed-surveyor template review remain outstanding
 - Cloudflare resources: planned, not yet provisioned or connected
@@ -48,9 +48,9 @@ The earlier UI prototype is a proof of concept, not the production computation o
 - Initial traverse misclosure reporting and Bowditch/Transit adjustment functions.
 - Editable coordinate rows and segment report.
 - PWA shell and responsive plotting workspace.
-- A4/A3 landscape plan-sheet model, fixed-scale fit checks, configurable title details, SVG preview and vector PDF export.
+- A4/A3 landscape plan-sheet model, three title-block profiles, optional coordinate schedules, millimetre page placement controls, configurable title details, SVG preview and vector PDF export.
 
-Basic A4/A3 draft sheet and vector PDF export are implemented. Multi-template support, layout refinements, independent PDF print-measurement validation and cloud synchronization remain outstanding.
+Basic A4/A3 sheet profiles, optional coordinate schedules, millimetre page placement offsets and vector PDF export are implemented. Independent PDF print-measurement validation and cloud synchronization remain outstanding.
 
 Advanced traverse closure, Bowditch and Transit adjustments, verified coordinate transformations, CAD/DXF export, cloud sync and team collaboration are planned for later milestones. Raw field coordinates must remain preserved; adjustment must be a separate, explicit and auditable operation.
 
@@ -196,3 +196,15 @@ The initial layout milestone currently supports A4 and A3 landscape sheets. The 
 The current title block captures property owner, locality, LGA, state, surveyor name, registration number, plan number and survey date. Boundary-side labels display both computed segment distance and quadrantal bearing from the entered coordinate sequence. These are computational outputs for checking, not independent proof that the field observations or boundary description are correct. Blank fields are shown as not specified or to be completed rather than invented. North is explicitly labelled as grid north. No surveyor signature, SURCON stamp or certification is generated. The PDF is a draft for professional review, not a certified or lodgement-ready survey plan.
 
 Before using a PDF in a job, print or measure a known test line at 100% / Actual size and compare the resulting dimensions with the selected scale. PDF viewer and printer settings can rescale a page, so do not use Fit to page. Independent surveyor-approved benchmark tests and jurisdiction-specific template review remain required.
+
+
+## Verification and build gate
+
+Run:
+
+```sh
+npm test
+npm run build
+```
+
+The production build command runs the Node.js test suite first and only invokes Vite when the tests pass. `npm run verify` is an alias for the same combined check. Configure a future Cloudflare Workers Build command as `npm run build` so an approved deployment build also runs the computation and layout tests. Cloudflare Git integration is not connected yet. This repository intentionally stays flat, so no nested GitHub Actions workflow directory has been added.

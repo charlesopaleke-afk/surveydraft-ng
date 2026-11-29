@@ -24,3 +24,12 @@
 .plan-review-note{margin:0;padding:12px 15px;color:#80602e;background:#fffaf1;border-top:1px solid #f0e5ce;font-size:10px;line-height:1.5}
 @media(max-width:1000px){.plan-settings{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:760px){.plan-settings{grid-template-columns:1fr 1fr;padding:10px}.plan-preview-actions{align-items:flex-start;flex-direction:column}.plan-preview-canvas{padding:7px}.plan-preview-canvas img{max-height:none}}
+
+
+/* Coordinate schedule and page-placement controls */
+.plan-settings .plan-checkbox{display:flex;align-items:center;gap:8px;line-height:1.4}
+.plan-settings .plan-checkbox input{width:15px;height:15px;accent-color:#237b53;flex:0 0 auto}
+.coordinate-schedule-editor .report-table{white-space:nowrap}
+.coordinate-schedule-editor .report-table td:first-child{font-weight:700;color:#365969}
+.coordinate-schedule-editor .subtle-text{margin:10px 15px 13px}
+@media(max-width:760px){.plan-settings{grid-template-columns:1fr 1fr}.plan-settings .plan-checkbox{grid-column:1/-1}}

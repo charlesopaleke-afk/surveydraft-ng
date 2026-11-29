@@ -49,7 +49,7 @@
 - Editable owner, locality, LGA, state, surveyor, registration, plan number and date fields are implemented.
 - Grid-north arrow, graphical scale, beacon IDs, boundary distances, quadrantal bearings and coordinate-reference note are implemented.
 - SVG sheet preview and vector PDF export are implemented in `survey-plan.mjs`.
-- Three physical layout/PDF tests are defined; independent print measurement and licensed-surveyor review remain outstanding.
+- Three template profiles, optional point-coordinate schedules (up to 30 points per sheet), manually entered scale-factor/vector notes and X/Y page shifts in millimetres are implemented.\n- Nine physical layout/PDF tests are defined; independent print measurement and licensed-surveyor review remain outstanding.\n- The production build command now runs the Node.js test suite before Vite.
 
 **Exit:** PDF passes independent page-size and physical-scale validation and the template is approved for the intended jurisdiction.
 

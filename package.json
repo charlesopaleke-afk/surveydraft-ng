@@ -8,9 +8,10 @@
   },
   "scripts": {
     "dev": "vite --host 0.0.0.0",
-    "build": "vite build",
+    "build": "npm run test && vite build",
     "preview": "vite preview --host 0.0.0.0",
-    "test": "node --test computation.test.mjs"
+    "test": "node --test computation.test.mjs",
+    "verify": "npm run build"
   },
   "dependencies": {
     "react": "^19.2.0",

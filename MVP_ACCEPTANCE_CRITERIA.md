@@ -39,13 +39,13 @@
 - [x] A plot that does not fit causes a visible warning; PDF export is blocked and the selected scale is never silently changed.
 - [x] Title-block fields include owner, locality, LGA, state, surveyor name, registration number, plan number and survey date.
 - [x] Grid-north arrow, graphical scale, beacon labels, boundary distances and quadrantal bearings are included in the draft output.
-- [ ] Firm-specific and jurisdiction-specific template profiles still require professional review and configurable variants.
+- [x] Standard, compact and expanded double-border layout profiles are selectable; the profiles are formatting choices, not claims of statutory approval.\n- [x] Plan title and an optional manually entered scale-factor/vector note are editable. The note is printed verbatim and is never computed by the app.\n- [x] Page-space X/Y placement offsets move the drawing in millimetres without changing its scale; fit checks respond to the offsets.\n- [x] An optional coordinate schedule prints original entered point IDs, Eastings and Northings. Current single-sheet schedule limit is 30 points; larger schedules are blocked rather than silently truncated.\n- [ ] Firm-specific and jurisdiction-specific template profiles still require licensed-surveyor review and additional variants.
 - [ ] True-north support and convergence handling are not implemented; current north arrow is explicitly grid north.
 
 ## F. PDF export
 - [x] Export produces a vector-based PDF from drawing commands rather than a screenshot.
 - [x] A4/A3 landscape page dimensions are set in the PDF page MediaBox.
-- [x] Model-level physical scale conversion is covered by tests for metre and feet projects.
+- [x] Model-level physical scale conversion is covered by tests for metre and feet projects.\n- [x] Page placement offsets and fixed-scale invariance are covered by tests.\n- [x] Template profiles, coordinate schedules and scale-factor note handling are covered by tests.
 - [ ] Independent measurement of a known-length line on a printed/exported PDF at 100% remains required.
 - [ ] Label collision, clipping and legibility checks require visual and print review.
 - [x] Draft status is printed on the sheet.

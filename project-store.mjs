@@ -18,7 +18,7 @@ export function createProjectRecord(input = {}) {
 
   const now = new Date().toISOString();
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     id: String(input.id ?? createId()),
     name,
     unit: input.unit === 'ft' ? 'ft' : 'm',
@@ -29,6 +29,12 @@ export function createProjectRecord(input = {}) {
     planDetails: { ...(input.planDetails ?? {}) },
     pageSize: input.pageSize === 'A3' ? 'A3' : 'A4',
     planScale: Number(input.planScale) > 0 ? Number(input.planScale) : 500,
+    templateId: ['standard', 'compact', 'expanded'].includes(input.templateId) ? input.templateId : 'standard',
+    planTitle: String(input.planTitle ?? 'SURVEY PLAN'),
+    scaleFactorNote: String(input.scaleFactorNote ?? ''),
+    includeCoordinateSchedule: input.includeCoordinateSchedule !== false,
+    planOffsetXmm: Number.isFinite(Number(input.planOffsetXmm)) ? Number(input.planOffsetXmm) : 0,
+    planOffsetYmm: Number.isFinite(Number(input.planOffsetYmm)) ? Number(input.planOffsetYmm) : 0,
     createdAt: input.createdAt ?? now,
     updatedAt: now
   };

@@ -6,6 +6,24 @@ export const SURVEY_PAGE_SIZES_MM = Object.freeze({
   A3: Object.freeze({ width: 420, height: 297 })
 });
 
+export const SURVEY_PLAN_TEMPLATES = Object.freeze({
+  standard: Object.freeze({
+    id: 'standard', label: 'Nigerian double-border · standard',
+    borderColor: '#174e73', outerBorderWidth: 0.45, innerBorderWidth: 0.22,
+    frameBorderWidth: 0.22, titleBlockHeight: 27, titleFontSize: 14
+  }),
+  compact: Object.freeze({
+    id: 'compact', label: 'Nigerian double-border · compact',
+    borderColor: '#174e73', outerBorderWidth: 0.38, innerBorderWidth: 0.2,
+    frameBorderWidth: 0.2, titleBlockHeight: 23, titleFontSize: 12
+  }),
+  expanded: Object.freeze({
+    id: 'expanded', label: 'Nigerian double-border · expanded details',
+    borderColor: '#174e73', outerBorderWidth: 0.5, innerBorderWidth: 0.24,
+    frameBorderWidth: 0.25, titleBlockHeight: 32, titleFontSize: 15
+  })
+});
+
 const COLORS = Object.freeze({
   ink: '#172b36',
   blue: '#174e73',
@@ -76,7 +94,12 @@ export function createSurveyPlanModel({
   scale = 500,
   crs = 'Unknown — not confirmed',
   crsConfirmed = false,
-  details = {}
+  details = {},
+  templateId = 'standard',
+  planTitle = 'SURVEY PLAN',
+  scaleFactorNote = '',
+  includeCoordinateSchedule = true,
+  placement = {}
 } = {}) {
   if (!Array.isArray(points)) throw new TypeError('Survey plan needs a coordinate point array.');
   if (!SURVEY_PAGE_SIZES_MM[pageSize]) throw new TypeError('Choose A4 or A3 paper size.');
@@ -92,23 +115,51 @@ export function createSurveyPlanModel({
   const maxN = Math.max(...allCoordinates.map(point => Number(point.northing)));
   const unitToMetres = unit === 'ft' ? 0.3048 : 1;
   const unitToMmAtScale = unitToMetres * 1000 / denominator;
+  const template = SURVEY_PLAN_TEMPLATES[templateId];
+  if (!template) throw new TypeError('Choose a supported survey-plan template profile.');
   const page = SURVEY_PAGE_SIZES_MM[pageSize];
   const frame = { x: 20, y: 47, width: page.width - 40, height: page.height - 87 };
-  const available = { width: frame.width - 16, height: frame.height - 16 };
+  const scheduleEnabled = includeCoordinateSchedule === true;
+  const scheduleGroupCount = scheduleEnabled ? Math.min(3, Math.ceil(result.points.length / 10)) : 0;
+  const scheduleRows = scheduleGroupCount ? Math.min(10, Math.ceil(result.points.length / scheduleGroupCount)) : 0;
+  const scheduleHeight = scheduleGroupCount ? 5.5 + scheduleRows * 3.4 : 0;
+  const scheduleFits = !scheduleEnabled || result.points.length <= 30;
+  const scheduleY = frame.y + 4;
+  const scaleBarY = scheduleY + scheduleHeight + 4.5;
+  const mapBottom = scaleBarY + 14;
+  const mapTop = frame.y + frame.height - 8;
+  const offsetXmm = Number.isFinite(Number(placement.xMm)) ? Number(placement.xMm) : 0;
+  const offsetYmm = Number.isFinite(Number(placement.yMm)) ? Number(placement.yMm) : 0;
+  const available = { width: frame.width - 16, height: mapTop - mapBottom };
   const groundWidth = (maxE - minE) * unitToMetres;
   const groundHeight = (maxN - minN) * unitToMetres;
   const drawnWidthMm = groundWidth * 1000 / denominator;
   const drawnHeightMm = groundHeight * 1000 / denominator;
+  const mapCenter = {
+    x: frame.x + frame.width / 2 + offsetXmm,
+    y: (mapBottom + mapTop) / 2 + offsetYmm
+  };
+  const drawingBounds = {
+    left: mapCenter.x - drawnWidthMm / 2,
+    right: mapCenter.x + drawnWidthMm / 2,
+    bottom: mapCenter.y - drawnHeightMm / 2,
+    top: mapCenter.y + drawnHeightMm / 2
+  };
+  const xFits = drawingBounds.left >= frame.x + 8 - 1e-8 &&
+    drawingBounds.right <= frame.x + frame.width - 8 + 1e-8;
+  const yFits = drawingBounds.bottom >= mapBottom - 1e-8 &&
+    drawingBounds.top <= mapTop + 1e-8;
   const fit = {
-    fits: drawnWidthMm <= available.width + 1e-8 && drawnHeightMm <= available.height + 1e-8,
-    drawnWidthMm,
-    drawnHeightMm,
+    fits: xFits && yFits && scheduleFits && available.height > 0,
+    xFits, yFits, scheduleFits,
+    drawnWidthMm, drawnHeightMm,
     availableWidthMm: available.width,
-    availableHeightMm: available.height
+    availableHeightMm: available.height,
+    offsetXmm, offsetYmm,
+    drawingBounds
   };
   const centerE = (minE + maxE) / 2;
   const centerN = (minN + maxN) / 2;
-  const mapCenter = { x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 };
   const projectToPage = point => ({
     x: mapCenter.x + (Number(point.easting) - centerE) * unitToMmAtScale,
     y: mapCenter.y + (Number(point.northing) - centerN) * unitToMmAtScale
@@ -117,14 +168,14 @@ export function createSurveyPlanModel({
   const commands = [];
 
   // The page and its two-line border are all defined in physical millimetres.
-  commands.push({ type: 'rect', x: 5, y: 5, width: page.width - 10, height: page.height - 10, stroke: COLORS.blue, lineWidth: 0.45 });
-  commands.push({ type: 'rect', x: 8, y: 8, width: page.width - 16, height: page.height - 16, stroke: COLORS.blue, lineWidth: 0.22 });
-  addText(commands, page.width / 2, page.height - 17, 'SURVEY PLAN', 14, { bold: true, align: 'center', color: COLORS.blue });
+  commands.push({ type: 'rect', x: 5, y: 5, width: page.width - 10, height: page.height - 10, stroke: template.borderColor, lineWidth: template.outerBorderWidth });
+  commands.push({ type: 'rect', x: 8, y: 8, width: page.width - 16, height: page.height - 16, stroke: template.borderColor, lineWidth: template.innerBorderWidth });
+  addText(commands, page.width / 2, page.height - 17, String(planTitle || 'SURVEY PLAN').trim().toUpperCase(), template.titleFontSize, { bold: true, align: 'center', color: template.borderColor });
   const location = [normalizedDetails.locality, normalizedDetails.lga, normalizedDetails.state].filter(Boolean).join(', ');
   addText(commands, page.width / 2, page.height - 25, location ? 'LAND AT ' + location.toUpperCase() : 'LOCATION DETAILS TO BE ENTERED', 7, { bold: true, align: 'center' });
   addText(commands, page.width / 2, page.height - 32, normalizedDetails.propertyOwner ? 'PROPERTY OWNER: ' + normalizedDetails.propertyOwner : 'PROPERTY OWNER: NOT SPECIFIED', 6.5, { align: 'center' });
 
-  commands.push({ type: 'rect', x: frame.x, y: frame.y, width: frame.width, height: frame.height, stroke: COLORS.blue, lineWidth: 0.22 });
+  commands.push({ type: 'rect', x: frame.x, y: frame.y, width: frame.width, height: frame.height, stroke: template.borderColor, lineWidth: template.frameBorderWidth });
 
   // Coordinate-to-paper conversion is fixed by the selected scale. It is never auto-fitted.
   const parcelPagePoints = result.points.map(projectToPage);
@@ -145,6 +196,28 @@ export function createSurveyPlanModel({
     addText(commands, midX, midY + 1.5, fmt(segment.distance, 2) + ' ' + unit, 5.1, { align: 'center', color: COLORS.ink });
     addText(commands, midX, midY - 1.4, segment.quadrantBearing ?? '', 4.4, { align: 'center', color: COLORS.muted });
   });
+
+  if (scheduleGroupCount && scheduleFits) {
+    const scheduleWidth = frame.width - 16;
+    const groupWidth = scheduleWidth / scheduleGroupCount;
+    const rowHeight = 3.4;
+    for (let groupIndex = 0; groupIndex < scheduleGroupCount; groupIndex += 1) {
+      const groupX = frame.x + 8 + groupIndex * groupWidth;
+      const groupPoints = result.points.slice(groupIndex * 10, groupIndex * 10 + 10);
+      commands.push({ type: 'rect', x: groupX, y: scheduleY, width: groupWidth, height: scheduleHeight, stroke: template.borderColor, lineWidth: 0.16 });
+      const colX = [groupX + 1.5, groupX + groupWidth * 0.31, groupX + groupWidth * 0.65];
+      commands.push({ type: 'line', x1: groupX, y1: scheduleY + scheduleHeight - 5, x2: groupX + groupWidth, y2: scheduleY + scheduleHeight - 5, stroke: template.borderColor, lineWidth: 0.14 });
+      addText(commands, colX[0], scheduleY + scheduleHeight - 3.7, 'BEACON', 4.1, { bold: true, color: template.borderColor });
+      addText(commands, colX[1], scheduleY + scheduleHeight - 3.7, 'EASTING (' + unit + ')', 4.1, { bold: true, color: template.borderColor });
+      addText(commands, colX[2], scheduleY + scheduleHeight - 3.7, 'NORTHING (' + unit + ')', 4.1, { bold: true, color: template.borderColor });
+      groupPoints.forEach((point, rowIndex) => {
+        const y = scheduleY + scheduleHeight - 8.2 - rowIndex * rowHeight;
+        addText(commands, colX[0], y, String(point.beaconId || point.id), 4.2);
+        addText(commands, colX[1], y, fmt(point.easting, 3), 4.2);
+        addText(commands, colX[2], y, fmt(point.northing, 3), 4.2);
+      });
+    }
+  }
 
   validAnnotations.forEach(annotation => {
     if (annotation.kind === 'line') {
@@ -178,36 +251,49 @@ export function createSurveyPlanModel({
   const barGroundMetres = niceScaleBarDistance(Math.min(30, frame.width / 7) * denominator / 1000);
   const barLength = barGroundMetres * 1000 / denominator;
   const barX = frame.x + 8;
-  const barY = frame.y + 8;
+  const barY = scaleBarY;
   const half = barLength / 2;
   commands.push({ type: 'rect', x: barX, y: barY, width: half, height: 2.2, fill: COLORS.blue, stroke: COLORS.blue, lineWidth: 0.2 });
   commands.push({ type: 'rect', x: barX + half, y: barY, width: half, height: 2.2, fill: COLORS.white, stroke: COLORS.blue, lineWidth: 0.2 });
-  addText(commands, barX, barY + 5.2, '0', 4.8);
-  addText(commands, barX + barLength, barY + 5.2, fmt(barGroundMetres, barGroundMetres < 10 ? 1 : 0) + ' m', 4.8, { align: 'right' });
-  addText(commands, barX, barY - 3.5, 'GRAPHICAL SCALE', 4.5, { color: COLORS.muted });
+  addText(commands, barX, barY + 4.5, '0', 4.8);
+  addText(commands, barX + barLength, barY + 4.5, fmt(barGroundMetres, barGroundMetres < 10 ? 1 : 0) + ' m', 4.8, { align: 'right' });
+  addText(commands, barX, barY + 10.5, 'GRAPHICAL SCALE', 4.5, { color: COLORS.muted });
   addText(commands, frame.x + frame.width - 8, frame.y + 8, 'SCALE 1:' + denominator, 6, { bold: true, align: 'right' });
 
-  addText(commands, page.width / 2, 41.5, 'DRAFT FOR PROFESSIONAL REVIEW - NOT FOR LODGEMENT OR CERTIFICATION', 5.5, { bold: true, align: 'center', color: COLORS.blue });
-  const block = { x: 14, y: 11, width: page.width - 28, height: 27 };
-  commands.push({ type: 'rect', ...block, stroke: COLORS.blue, lineWidth: 0.28 });
-  commands.push({ type: 'line', x1: block.x, y1: block.y + 13.5, x2: block.x + block.width, y2: block.y + 13.5, stroke: COLORS.blue, lineWidth: 0.2 });
+  const block = { x: 14, y: 11, width: page.width - 28, height: template.titleBlockHeight };
+  addText(commands, page.width / 2, block.y + block.height + 3, 'DRAFT FOR PROFESSIONAL REVIEW - NOT FOR LODGEMENT OR CERTIFICATION', 5.5, { bold: true, align: 'center', color: template.borderColor });
+  const splitY = block.y + block.height / 2;
+  const topTextY = block.y + block.height * 0.75;
+  const bottomTextY = block.y + block.height * 0.23;
+  commands.push({ type: 'rect', ...block, stroke: template.borderColor, lineWidth: template.frameBorderWidth + 0.06 });
+  commands.push({ type: 'line', x1: block.x, y1: splitY, x2: block.x + block.width, y2: splitY, stroke: template.borderColor, lineWidth: 0.2 });
   [block.x + block.width / 3, block.x + block.width * 2 / 3].forEach(x => {
-    commands.push({ type: 'line', x1: x, y1: block.y, x2: x, y2: block.y + block.height, stroke: COLORS.blue, lineWidth: 0.2 });
+    commands.push({ type: 'line', x1: x, y1: block.y, x2: x, y2: block.y + block.height, stroke: template.borderColor, lineWidth: 0.2 });
   });
   const col1 = block.x + 3;
   const col2 = block.x + block.width / 3 + 3;
   const col3 = block.x + block.width * 2 / 3 + 3;
-  addText(commands, col1, 32, 'PROPERTY OWNER: ' + (normalizedDetails.propertyOwner || 'NOT SPECIFIED'), 5.3, { bold: true });
-  addText(commands, col1, 18, 'SURVEYOR: ' + (normalizedDetails.surveyorName || 'TO BE COMPLETED'), 5.1);
-  addText(commands, col2, 32, 'LOCATION: ' + ([normalizedDetails.locality, normalizedDetails.lga, normalizedDetails.state].filter(Boolean).join(', ') || 'TO BE COMPLETED'), 5.1);
-  addText(commands, col2, 18, 'REG. NO: ' + (normalizedDetails.surveyorRegistration || 'TO BE VERIFIED'), 5.1);
-  addText(commands, col3, 32, 'PLAN NO: ' + (normalizedDetails.planNumber || 'TO BE ASSIGNED'), 5.1);
-  addText(commands, col3, 18, 'DATE: ' + (normalizedDetails.surveyDate || 'NOT SPECIFIED') + '  |  1:' + denominator + '  |  ' + fmt(result.area, 2) + ' ' + (result.areaUnit ?? (unit === 'm' ? 'm²' : 'ft²')), 4.8);
-  addText(commands, block.x + 2, 12.5, 'CRS: ' + crs + (crsConfirmed ? ' (USER CONFIRMED)' : ' (UNCONFIRMED)'), 4.3, { color: COLORS.muted });
+  addText(commands, col1, topTextY, 'PROPERTY OWNER: ' + (normalizedDetails.propertyOwner || 'NOT SPECIFIED'), 5.3, { bold: true });
+  addText(commands, col1, bottomTextY, 'SURVEYOR: ' + (normalizedDetails.surveyorName || 'TO BE COMPLETED'), 5.1);
+  addText(commands, col2, topTextY, 'LOCATION: ' + ([normalizedDetails.locality, normalizedDetails.lga, normalizedDetails.state].filter(Boolean).join(', ') || 'TO BE COMPLETED'), 5.1);
+  addText(commands, col2, bottomTextY, 'REG. NO: ' + (normalizedDetails.surveyorRegistration || 'TO BE VERIFIED'), 5.1);
+  addText(commands, col3, topTextY, 'PLAN NO: ' + (normalizedDetails.planNumber || 'TO BE ASSIGNED'), 5.1);
+  addText(commands, col3, bottomTextY, 'DATE: ' + (normalizedDetails.surveyDate || 'NOT SPECIFIED') + '  |  1:' + denominator + '  |  ' + fmt(result.area, 2) + ' ' + (result.areaUnit ?? (unit === 'm' ? 'm²' : 'ft²')), 4.8);
+  addText(commands, block.x + 2, block.y + 1.5, 'CRS: ' + crs + (crsConfirmed ? ' (USER CONFIRMED)' : ' (UNCONFIRMED)'), 4.3, { color: COLORS.muted });
+  if (String(scaleFactorNote || '').trim()) {
+    addText(commands, block.x + block.width - 3, block.y + 1.5, 'SCALE FACTOR / VECTOR NOTE: ' + scaleFactorNote, 4.2, { align: 'right', color: COLORS.muted });
+  }
 
   return {
     pageSize,
     page,
+    templateId,
+    template,
+    planTitle: String(planTitle || 'SURVEY PLAN'),
+    scaleFactorNote: String(scaleFactorNote || ''),
+    includeCoordinateSchedule: scheduleEnabled,
+    schedule: { enabled: scheduleEnabled, groups: scheduleGroupCount, rowsPerGroup: scheduleRows, fits: scheduleFits, heightMm: scheduleHeight },
+    placement: { xMm: offsetXmm, yMm: offsetYmm },
     scale: denominator,
     unit,
     crs,
