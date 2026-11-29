@@ -210,7 +210,8 @@ import {
   normalizeDrawingLayers,
   getVisibleDrawingObjects,
   isDrawingObjectLocked,
-  parseDrawingVertices
+  parseDrawingVertices,
+  screenPointToDrawingCoordinate
 } from './drawing.mjs';
 import {
   createProjectRecord,
@@ -680,4 +681,34 @@ test('a project enforces the configured maximum of twenty custom drawing layers'
   }
   assert.equal(normalizeDrawingLayers(layers).filter(layer => layer.id.startsWith('custom-layer-')).length, 20);
   assert.throws(() => createCustomDrawingLayer('Extra 21', '#556677', layers), /at most 20 custom drawing layers/);
+});
+
+
+test('screen-to-coordinate conversion inverts the plot transform with zoom and pan', () => {
+  const point = screenPointToDrawingCoordinate(
+    { x: 434, y: 183 },
+    {
+      width: 760,
+      height: 510,
+      centerE: 500000,
+      centerN: 760000,
+      scale: 2,
+      zoom: 1.5,
+      pan: { x: 24, y: -12 }
+    }
+  );
+  close(point.easting, 500010);
+  close(point.northing, 760020);
+});
+
+test('screen-to-coordinate conversion rejects invalid or zero-size drawing views', () => {
+  assert.throws(() => screenPointToDrawingCoordinate({ x: 1, y: 1 }, {
+    width: 0, height: 510, centerE: 0, centerN: 0, scale: 1
+  }), /must be greater than zero/);
+  assert.throws(() => screenPointToDrawingCoordinate({ x: NaN, y: 1 }, {
+    width: 760, height: 510, centerE: 0, centerN: 0, scale: 1
+  }), /finite numbers/);
+  assert.throws(() => screenPointToDrawingCoordinate({ x: 1, y: 1 }, {
+    width: 760, height: 510, centerE: 0, centerN: 0, scale: -1
+  }), /must be greater than zero/);
 });

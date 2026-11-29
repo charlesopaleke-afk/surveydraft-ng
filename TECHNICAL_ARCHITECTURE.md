@@ -196,10 +196,10 @@ Raw field coordinates must not be mutated by an adjusted traverse.
 
 Maintain one coordinate-space drawing model. On-screen preview and PDF renderer are separate views of the same model.
 
-- Screen renderer: SVG initially, with crisp paths, labels and interactive hit targets. The current interface renders the parcel and coordinate-anchored line/text annotations with per-layer colours and screen-only pan/zoom controls.
+- Screen renderer: SVG with coordinate-anchored contextual features, per-layer colours, screen-only pan/zoom and direct feature-edit mode. Selected contextual features expose draggable handles; SVG pointer coordinates are inverted through the active view transform to preserve coordinate fidelity.
 - PDF renderer: convert coordinate-space objects into page-space vector commands using millimetres.
 - Avoid screenshot/bitmap PDF as final technical drawing.
-- Keep annotations separate from surveyed boundary geometry. Annotations can be reassigned among unlocked layers; built-in layers cannot be deleted, and custom layers with assigned objects cannot be deleted.
+- Keep annotations separate from surveyed boundary geometry. Direct feature editing changes annotation coordinates only; parcel field-coordinate vertices are not exposed as drag handles in this editor. Reject line collapse and adjacent polyline duplicates during pointer edits. Annotations can be reassigned among unlocked layers; built-in layers cannot be deleted, and custom layers with assigned objects cannot be deleted.
 - Support layer visibility and lock state. Four built-in layers and up to 20 custom layers per project are supported. Custom names, colours and annotation assignments are persisted; the domain model validates layer count and colour values.
 
 ## 8. PWA and persistence

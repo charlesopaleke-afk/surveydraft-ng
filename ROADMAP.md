@@ -35,17 +35,17 @@
 ## Milestone 3 — Plotting studio [PARTIALLY IMPLEMENTED]
 - Coordinate-space SVG rendering and point/segment labels are implemented.
 - Coordinate-anchored roads, proposed roads, adjoining boundaries, reference lines and text labels are implemented.
-- Four built-in layers group Roads & Access, Adjoining Context, References and Text & Notes.
-- Up to 20 custom layers can be created, renamed and assigned a user-selected colour.
-- Layer visibility and edit locks are implemented; hidden annotations are excluded from plot extents and the survey-plan sheet.
-- Objects can be reassigned to any existing unlocked layer. Built-in layers cannot be deleted, and custom layers cannot be deleted while they contain annotations.
+- Four built-in layers plus up to 20 custom styled layers are supported.
+- Layer visibility, edit locks and annotation reassignment are implemented and persisted.
 - Road, adjoining-boundary and reference polylines support ordered coordinate input and vertex-list editing.
-- Annotation labels, line endpoints and polyline vertices can be edited or removed; locked layers prevent object edits and deletion.
-- Layer definitions, colours, visibility, locks and annotation-to-layer assignments are retained in local projects and JSON backups.
+- Direct feature-edit mode selects contextual features and exposes draggable endpoints, polyline vertices and text anchors.
+- Arrow-key nudges move the selected feature handle by one screen pixel at the current view scale.
+- Pointer coordinates are transformed back into project coordinate space. Zero-length line segments and duplicate adjacent polyline vertices are rejected.
+- Parcel field coordinates are not directly draggable from the contextual drawing editor; raw survey coordinates remain separate from illustrative annotations.
 - Screen-only zoom in/out, fit-to-view and pointer-drag panning are implemented; project coordinates and PDF page scale are unchanged.
-- Fourteen app-contract tests check layer, polyline, project persistence, PDF export and viewport wiring.
+- Nineteen app-contract tests cover layer/polyline editing, coordinate conversion, edit-mode isolation, project persistence, PDF export and viewport wiring.
 
-**Exit:** User can create and edit a coordinate-derived parcel plot with custom styled contextual layers and polylines. Browser-level layer, persistence and viewport testing remains required. The combined Node.js suite defines 61 computation and app-contract tests.
+**Exit:** User can create and directly edit contextual linework independently from surveyed parcel coordinates. Browser-level pointer interactions, touch behaviour, persistence and printed PDF validation remain required. The combined Node.js suite defines 68 computation and app-contract tests.
 
 ## Milestone 4 — Layout and vector PDF [PARTIALLY IMPLEMENTED]
 - A4/A3 landscape page model with a double-line border is implemented.

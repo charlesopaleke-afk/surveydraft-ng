@@ -18,7 +18,8 @@ import {
   getAnnotationLayerId,
   getVisibleDrawingObjects,
   isDrawingObjectLocked,
-  parseDrawingVertices
+  parseDrawingVertices,
+  screenPointToDrawingCoordinate
 } from './drawing.mjs';
 import { createSurveyPlanModel, renderSurveyPlanSvg, buildSurveyPlanPdf, SURVEY_PLAN_TEMPLATES } from './survey-plan.mjs';
 import {
@@ -61,13 +62,15 @@ function escapeText(value) {
   }[character]));
 }
 
-function Plot({ points, result, annotations = [], layers = [] }) {
+function Plot({ points, result, annotations = [], layers = [], editable = false, onAnnotationMove }) {
   const width = 760;
   const height = 510;
   const pad = 78;
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [selectedAnnotationId, setSelectedAnnotationId] = useState(null);
   const dragRef = useRef(null);
+  const svgRef = useRef(null);
   const validAnnotations = annotations.filter(annotation =>
     validateDrawingObjects([annotation]).valid
   );
@@ -91,15 +94,17 @@ function Plot({ points, result, annotations = [], layers = [] }) {
   const scale = Math.min((width - pad * 2) / spanE, (height - pad * 2) / spanN);
   const centerE = (minE + maxE) / 2;
   const centerN = (minN + maxN) / 2;
+  const view = dragRef.current?.type === 'vertex' ? dragRef.current.view : { centerE, centerN, scale, zoom, pan };
   const toScreen = point => ({
-    x: width / 2 + pan.x + (Number(point.easting) - centerE) * scale * zoom,
-    y: height / 2 + pan.y - (Number(point.northing) - centerN) * scale * zoom
+    x: width / 2 + view.pan.x + (Number(point.easting) - view.centerE) * view.scale * view.zoom,
+    y: height / 2 + view.pan.y - (Number(point.northing) - view.centerN) * view.scale * view.zoom
   });
 
   const startPan = event => {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || dragRef.current?.type === 'vertex') return;
     event.currentTarget.setPointerCapture?.(event.pointerId);
     dragRef.current = {
+      type: 'pan',
       pointerId: event.pointerId,
       clientX: event.clientX,
       clientY: event.clientY,
@@ -111,18 +116,80 @@ function Plot({ points, result, annotations = [], layers = [] }) {
   const movePan = event => {
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
-    const rect = event.currentTarget.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
+    if (drag.type === 'vertex') {
+      const svg = svgRef.current;
+      const rect = svg?.getBoundingClientRect();
+      if (!rect || !rect.width || !rect.height) return;
+      let viewBoxPoint = null;
+      try {
+        const matrix = svg.getScreenCTM?.();
+        if (matrix && svg.createSVGPoint) {
+          const browserPoint = svg.createSVGPoint();
+          browserPoint.x = event.clientX;
+          browserPoint.y = event.clientY;
+          const localPoint = browserPoint.matrixTransform(matrix.inverse());
+          viewBoxPoint = { x: localPoint.x, y: localPoint.y };
+        }
+      } catch {
+        // Use the proportional viewBox fallback below if SVG matrix conversion is unavailable.
+      }
+      if (!viewBoxPoint) {
+        viewBoxPoint = {
+          x: (event.clientX - rect.left) * width / rect.width,
+          y: (event.clientY - rect.top) * height / rect.height
+        };
+      }
+      try {
+        const coordinate = screenPointToDrawingCoordinate(viewBoxPoint, {
+          width, height,
+          centerE: drag.view.centerE,
+          centerN: drag.view.centerN,
+          scale: drag.view.scale,
+          zoom: drag.view.zoom,
+          pan: drag.view.pan
+        });
+        onAnnotationMove?.(drag.annotationId, drag.vertexIndex, coordinate);
+      } catch {
+        // Ignore transient pointer coordinates outside a valid SVG view.
+      }
+      return;
+    }
+    if (drag.type !== 'pan') return;
+    const rect = svgRef.current?.getBoundingClientRect();
+    if (!rect || !rect.width || !rect.height) return;
     setPan({
       x: drag.panX + (event.clientX - drag.clientX) * width / rect.width,
       y: drag.panY + (event.clientY - drag.clientY) * height / rect.height
     });
   };
 
-  const endPan = event => {
-    if (dragRef.current?.pointerId !== event.pointerId) return;
+  const startVertexDrag = (event, annotation, vertexIndex) => {
+    if (!editable || isDrawingObjectLocked(annotation, layers)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setSelectedAnnotationId(annotation.id);
+    const svg = svgRef.current;
+    svg?.setPointerCapture?.(event.pointerId);
+    dragRef.current = {
+      type: 'vertex',
+      pointerId: event.pointerId,
+      annotationId: annotation.id,
+      vertexIndex,
+      view: { centerE, centerN, scale, zoom, pan: { ...pan } }
+    };
+  };
+
+  const endPointer = event => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
     dragRef.current = null;
-    event.currentTarget.releasePointerCapture?.(event.pointerId);
+    try {
+      if (svgRef.current?.hasPointerCapture?.(event.pointerId)) {
+        svgRef.current.releasePointerCapture(event.pointerId);
+      }
+    } catch {
+      // Pointer capture may already have been released by the browser.
+    }
   };
 
   const zoomIn = () => setZoom(current => Math.min(8, current * 1.25));
@@ -130,8 +197,45 @@ function Plot({ points, result, annotations = [], layers = [] }) {
   const fitDrawing = () => {
     setZoom(1);
     setPan({ x: 0, y: 0 });
+    setSelectedAnnotationId(null);
   };
   const coords = result?.points.map(toScreen) ?? [];
+
+  const renderHandles = (annotation, vertices) => {
+    if (!editable || selectedAnnotationId !== annotation.id || isDrawingObjectLocked(annotation, layers)) return null;
+    return vertices.map(({ point, index, label }) => {
+      const screen = toScreen(point);
+      return <circle
+        key={annotation.id + '-handle-' + index}
+        className="plot-vertex-handle"
+        cx={screen.x}
+        cy={screen.y}
+        r="7"
+        fill="#fff"
+        stroke={layers.find(layer => layer.id === getAnnotationLayerId(annotation, layers))?.color ?? '#1d7954'}
+        strokeWidth="2.5"
+        role="button"
+        aria-label={label}
+        title="Drag to move, or use arrow keys for a one-screen-pixel nudge"
+        tabIndex="0"
+        onPointerDown={event => startVertexDrag(event, annotation, index)}
+        onKeyDown={event => {
+          const offsets = {
+            ArrowLeft: [-1, 0], ArrowRight: [1, 0],
+            ArrowUp: [0, 1], ArrowDown: [0, -1]
+          };
+          const offset = offsets[event.key];
+          if (!offset) return;
+          event.preventDefault();
+          const unitStep = 1 / (view.scale * view.zoom);
+          onAnnotationMove?.(annotation.id, index, {
+            easting: Number(point.easting) + offset[0] * unitStep,
+            northing: Number(point.northing) + offset[1] * unitStep
+          });
+        }}
+      />;
+    });
+  };
 
   return (
     <div className="plot-viewport">
@@ -140,74 +244,85 @@ function Plot({ points, result, annotations = [], layers = [] }) {
         <span aria-live="polite">{Math.round(zoom * 100)}%</span>
         <button type="button" className="button secondary" onClick={zoomIn} aria-label="Zoom in" disabled={zoom >= 8}>+</button>
         <button type="button" className="button secondary" onClick={fitDrawing}>Fit drawing</button>
-        <small>Drag to pan · view only</small>
+        <small>{editable ? 'Select a feature; drag its handles to edit coordinates' : 'Drag to pan · view only'}</small>
       </div>
-    <svg className="plot-svg" viewBox={'0 0 ' + width + ' ' + height} role="img" aria-label="Survey drawing with parcel and coordinate-anchored annotations"
-      onPointerDown={startPan} onPointerMove={movePan} onPointerUp={endPan} onPointerCancel={endPan}
-      style={{ touchAction: 'none', cursor: dragRef.current ? 'grabbing' : 'grab' }}>
-      <defs>
-        <pattern id="plot-grid" width="28" height="28" patternUnits="userSpaceOnUse">
-          <path d="M 28 0 L 0 0 0 28" fill="none" stroke="#e8eef0" strokeWidth="1" />
-        </pattern>
-      </defs>
-      <rect width={width} height={height} fill="#fbfcfc" />
-      <rect width={width} height={height} fill="url(#plot-grid)" />
-      {validAnnotations.filter(annotation => annotation.kind === 'line' || annotation.kind === 'polyline').map(annotation => {
-        const screenPoints = annotation.kind === 'polyline'
-          ? annotation.vertices.map(toScreen)
-          : [toScreen(annotation.start), toScreen(annotation.end)];
-        const first = screenPoints[0];
-        const last = screenPoints[screenPoints.length - 1];
-        const middle = screenPoints[Math.floor(screenPoints.length / 2)];
-        const layer = layers.find(item => item.id === getAnnotationLayerId(annotation, layers));
-        const style = drawingLineAppearance(annotation.category, layer);
-        const dash = annotation.lineStyle === 'dashed' ? '8 5' : annotation.lineStyle === 'dotted' ? '2 4' : undefined;
-        return (
-          <g key={annotation.id}>
-            {annotation.kind === 'polyline'
-              ? <polyline points={screenPoints.map(point => point.x + ',' + point.y).join(' ')}
-                  fill="none" stroke={style.color} strokeWidth={style.width}
-                  strokeDasharray={dash} strokeLinecap="round" strokeLinejoin="round" />
-              : <line x1={first.x} y1={first.y} x2={last.x} y2={last.y}
-                  stroke={style.color} strokeWidth={style.width}
-                  strokeDasharray={dash} strokeLinecap="round" />}
-            <text x={middle.x} y={middle.y - 8} textAnchor="middle" className="annotation-label">{annotation.label}</text>
-          </g>
-        );
-      })}
-      {result && coords.length >= 3 && (
-        <>
-          <polygon points={coords.map(point => point.x + ',' + point.y).join(' ')}
-            fill="#e3f1e9" stroke="#237b53" strokeWidth="2.8" strokeLinejoin="round" />
-          {coords.map((point, index) => {
-            const next = coords[(index + 1) % coords.length];
-            const segment = result.segments[index];
-            return (
-              <g key={result.points[index].id}>
-                <circle cx={point.x} cy={point.y} r="5" fill="#1f7650" stroke="#fff" strokeWidth="2" />
-                <text x={point.x + 10} y={point.y - 10} className="point-label">P{result.points[index].id}</text>
-                <text x={(point.x + next.x) / 2} y={(point.y + next.y) / 2 - 9} className="segment-label">
-                  {fmt(segment.distance, 2)} m
-                </text>
-              </g>
-            );
-          })}
-        </>
-      )}
-      {validAnnotations.filter(annotation => annotation.kind === 'label').map(annotation => {
-        const point = toScreen(annotation.anchor);
-        return <g key={annotation.id}>
-          <circle cx={point.x} cy={point.y} r="3.5" fill="#a46a32" />
-          <text x={point.x + 7} y={point.y - 7} className="annotation-label" fill={layers.find(layer => layer.id === getAnnotationLayerId(annotation, layers))?.color ?? '#a46a32'}>{annotation.label}</text>
-        </g>;
-      })}
-      <g transform="translate(690 54)">
-        <text x="0" y="-13" textAnchor="middle" className="north-letter">N</text>
-        <path d="M0 -7 L-10 18 L0 12 L10 18 Z" fill="#183847" />
-        <path d="M0 12 L0 28" stroke="#183847" strokeWidth="2" />
-      </g>
-      <text x="22" y={height - 18} className="plot-note">Grid-coordinate preview · not a certified plan</text>
-    </svg>
+      <svg ref={svgRef} className="plot-svg" viewBox={'0 0 ' + width + ' ' + height} role="img" aria-label="Survey drawing with parcel and coordinate-anchored annotations"
+        onPointerDown={startPan} onPointerMove={movePan} onPointerUp={endPointer} onPointerCancel={endPointer}
+        style={{ touchAction: 'none', cursor: dragRef.current ? (dragRef.current.type === 'vertex' ? 'crosshair' : 'grabbing') : 'grab' }}>
+        <defs>
+          <pattern id="plot-grid" width="28" height="28" patternUnits="userSpaceOnUse">
+            <path d="M 28 0 L 0 0 0 28" fill="none" stroke="#e8eef0" strokeWidth="1" />
+          </pattern>
+        </defs>
+        <rect width={width} height={height} fill="#fbfcfc" />
+        <rect width={width} height={height} fill="url(#plot-grid)" />
+        {validAnnotations.filter(annotation => annotation.kind === 'line' || annotation.kind === 'polyline').map(annotation => {
+          const screenPoints = annotation.kind === 'polyline'
+            ? annotation.vertices.map(toScreen)
+            : [toScreen(annotation.start), toScreen(annotation.end)];
+          const first = screenPoints[0];
+          const last = screenPoints[screenPoints.length - 1];
+          const middle = screenPoints[Math.floor(screenPoints.length / 2)];
+          const layer = layers.find(item => item.id === getAnnotationLayerId(annotation, layers));
+          const style = drawingLineAppearance(annotation.category, layer);
+          const dash = annotation.lineStyle === 'dashed' ? '8 5' : annotation.lineStyle === 'dotted' ? '2 4' : undefined;
+          const vertices = annotation.kind === 'polyline'
+            ? annotation.vertices.map((point, index) => ({ point, index, label: 'Drag vertex ' + (index + 1) + ' of ' + annotation.label }))
+            : [
+                { point: annotation.start, index: 0, label: 'Drag start of ' + annotation.label },
+                { point: annotation.end, index: 1, label: 'Drag end of ' + annotation.label }
+              ];
+          return (
+            <g key={annotation.id} className={editable ? 'plot-annotation editable' : 'plot-annotation'}
+              onPointerDown={editable ? event => { event.stopPropagation(); setSelectedAnnotationId(annotation.id); } : undefined}
+              onClick={editable ? () => setSelectedAnnotationId(annotation.id) : undefined}>
+              {annotation.kind === 'polyline'
+                ? <polyline points={screenPoints.map(point => point.x + ',' + point.y).join(' ')}
+                    fill="none" stroke={style.color} strokeWidth={style.width + (selectedAnnotationId === annotation.id && editable ? 2 : 0)}
+                    strokeDasharray={dash} strokeLinecap="round" strokeLinejoin="round" />
+                : <line x1={first.x} y1={first.y} x2={last.x} y2={last.y}
+                    stroke={style.color} strokeWidth={style.width + (selectedAnnotationId === annotation.id && editable ? 2 : 0)}
+                    strokeDasharray={dash} strokeLinecap="round" />}
+              <text x={middle.x} y={middle.y - 8} textAnchor="middle" className="annotation-label">{annotation.label}</text>
+              {renderHandles(annotation, vertices)}
+            </g>
+          );
+        })}
+        {result && coords.length >= 3 && (
+          <>
+            <polygon points={coords.map(point => point.x + ',' + point.y).join(' ')}
+              fill="#e3f1e9" stroke="#237b53" strokeWidth="2.8" strokeLinejoin="round" />
+            {coords.map((point, index) => {
+              const next = coords[(index + 1) % coords.length];
+              const segment = result.segments[index];
+              return (
+                <g key={result.points[index].id}>
+                  <circle cx={point.x} cy={point.y} r="5" fill="#1f7650" stroke="#fff" strokeWidth="2" />
+                  <text x={point.x + 10} y={point.y - 10} className="point-label">P{result.points[index].id}</text>
+                  <text x={(point.x + next.x) / 2} y={(point.y + next.y) / 2 - 9} className="segment-label">
+                    {fmt(segment.distance, 2)} m
+                  </text>
+                </g>
+              );
+            })}
+          </>
+        )}
+        {validAnnotations.filter(annotation => annotation.kind === 'label').map(annotation => {
+          const point = toScreen(annotation.anchor);
+          return <g key={annotation.id}
+            onPointerDown={editable ? event => { event.stopPropagation(); setSelectedAnnotationId(annotation.id); } : undefined}>
+            <circle cx={point.x} cy={point.y} r="3.5" fill="#a46a32" />
+            <text x={point.x + 7} y={point.y - 7} className="annotation-label" fill={layers.find(layer => layer.id === getAnnotationLayerId(annotation, layers))?.color ?? '#a46a32'}>{annotation.label}</text>
+            {renderHandles(annotation, [{ point: annotation.anchor, index: null, label: 'Drag label ' + annotation.label }])}
+          </g>;
+        })}
+        <g transform="translate(690 54)">
+          <text x="0" y="-13" textAnchor="middle" className="north-letter">N</text>
+          <path d="M0 -7 L-10 18 L0 12 L10 18 Z" fill="#183847" />
+          <path d="M0 12 L0 28" stroke="#183847" strokeWidth="2" />
+        </g>
+        <text x="22" y={height - 18} className="plot-note">Grid-coordinate preview · not a certified plan</text>
+      </svg>
     </div>
   );
 }
@@ -248,6 +363,7 @@ export default function App() {
   const [endEasting, setEndEasting] = useState('500025');
   const [endNorthing, setEndNorthing] = useState('760235');
   const [annotationErrors, setAnnotationErrors] = useState([]);
+  const [directEditEnabled, setDirectEditEnabled] = useState(false);
   const [activeProjectId, setActiveProjectId] = useState(null);
   const [savedProjects, setSavedProjects] = useState([]);
   const [selectedProjectId, setSelectedProjectId] = useState('');
@@ -559,6 +675,45 @@ export default function App() {
     setAnnotations(current => current.filter(item => item.id !== id));
   };
 
+  const moveAnnotationVertex = (id, vertexIndex, coordinate) => {
+    const existing = annotations.find(item => item.id === id);
+    if (!existing || isDrawingObjectLocked(existing, drawingLayers)) return;
+    const easting = Number(coordinate?.easting);
+    const northing = Number(coordinate?.northing);
+    if (!Number.isFinite(easting) || !Number.isFinite(northing)) return;
+    if (existing.kind === 'line') {
+      if (![0, 1].includes(vertexIndex)) return;
+      const other = vertexIndex === 0 ? existing.end : existing.start;
+      if (easting === Number(other.easting) && northing === Number(other.northing)) return;
+    }
+    if (existing.kind === 'polyline') {
+      if (!Number.isInteger(vertexIndex) || vertexIndex < 0 || vertexIndex >= existing.vertices.length) return;
+      const previous = existing.vertices[vertexIndex - 1];
+      const next = existing.vertices[vertexIndex + 1];
+      const duplicatesAdjacent = [previous, next].filter(Boolean).some(point =>
+        easting === Number(point.easting) && northing === Number(point.northing)
+      );
+      if (duplicatesAdjacent) return;
+    }
+    setAnnotations(current => current.map(item => {
+      if (item.id !== id) return item;
+      if (item.kind === 'label') return { ...item, anchor: { easting, northing } };
+      if (item.kind === 'line') {
+        const field = vertexIndex === 0 ? 'start' : 'end';
+        return { ...item, [field]: { easting, northing } };
+      }
+      if (item.kind === 'polyline') {
+        return {
+          ...item,
+          vertices: item.vertices.map((point, index) =>
+            index === vertexIndex ? { easting, northing } : point
+          )
+        };
+      }
+      return item;
+    }));
+  };
+
   const toggleDrawingLayer = (id, field, value) => {
     if (!['visible', 'locked'].includes(field)) return;
     setDrawingLayers(current => current.map(layer => layer.id === id ? { ...layer, [field]: value } : layer));
@@ -759,8 +914,8 @@ export default function App() {
             </section>
             <section className="workspace-grid drawing-editor-grid">
               <div className="panel drawing-panel">
-                <div className="panel-heading"><div><strong>Coordinate-anchored drawing</strong><small>Roads and reference features use the same project coordinate space</small></div><span className="live-pill">{validAnnotationCount} valid objects</span></div>
-                <div className="plot-wrap"><Plot points={points} result={summary} annotations={visibleAnnotations} layers={drawingLayers} /></div>
+                <div className="panel-heading"><div><strong>Coordinate-anchored drawing</strong><small>Contextual geometry is editable independently of parcel field coordinates</small></div><button type="button" className={directEditEnabled ? 'button primary' : 'button secondary'} aria-pressed={directEditEnabled} onClick={() => setDirectEditEnabled(value => !value)}>{directEditEnabled ? 'Finish feature editing' : 'Enable feature editing'}</button><span className="live-pill">{validAnnotationCount} valid objects</span></div>
+                <div className="plot-wrap"><Plot points={points} result={summary} annotations={visibleAnnotations} layers={drawingLayers} editable={directEditEnabled} onAnnotationMove={moveAnnotationVertex} /></div>
                 <div className="plot-footer"><span>Linework is illustrative/contextual unless independently surveyed</span><span>Zoom-to-fit includes annotations</span></div>
               </div>
               <div className="panel annotation-form-panel">

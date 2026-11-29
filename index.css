@@ -75,3 +75,11 @@
 .annotation-table select{min-width:110px;max-width:160px;height:30px;border:1px solid #dce5e8;border-radius:6px;padding:4px 6px;background:#fff;color:#35505d;font-size:10px}
 .annotation-table select:disabled{background:#f0f3f4;color:#8b9aa0}
 @media(max-width:760px){.drawing-layer-row{grid-template-columns:1fr auto auto;gap:6px}.drawing-layer-row>input[type=color]{grid-column:2;grid-row:1}.drawing-layer-row label{font-size:8px}.custom-layer-form{grid-template-columns:1fr 70px}.custom-layer-form .button{grid-column:1/-1}.annotation-table select{min-width:90px}}
+
+
+/* Interactive contextual feature editing */
+.plot-annotation.editable{cursor:pointer}
+.plot-annotation.editable line,.plot-annotation.editable polyline{pointer-events:stroke}
+.plot-vertex-handle{cursor:grab;pointer-events:all;touch-action:none;vector-effect:non-scaling-stroke}
+.plot-vertex-handle:active{cursor:grabbing}
+.plot-vertex-handle:focus{outline:none;stroke:#d28b28;stroke-width:3.5}

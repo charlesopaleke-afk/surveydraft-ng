@@ -31,7 +31,7 @@ test('drawing editor accepts and edits ordered polyline vertex coordinates', () 
 });
 
 test('both screen plots filter hidden layers before rendering contextual linework', () => {
-  const plotCalls = app.match(/<Plot points=\{points\} result=\{summary\} annotations=\{visibleAnnotations\} \/>/g) ?? [];
+  const plotCalls = app.match(/<Plot points=\{points\} result=\{summary\} annotations=\{visibleAnnotations\} layers=\{drawingLayers\}[^>]*\/>/g) ?? [];
   assert.equal(plotCalls.length, 2);
   assert.match(app, /const visibleAnnotations = useMemo\(\(\) => getVisibleDrawingObjects/);
 });
@@ -41,7 +41,7 @@ test('saved projects and JSON backups retain layer metadata', () => {
   assert.match(app, /setDrawingLayers\(normalizeDrawingLayers\(record\.layers\)\)/);
   assert.match(app, /setDrawingLayers\(normalizeDrawingLayers\(saved\.layers\)\)/);
   assert.match(projectStore, /layers: normalizeDrawingLayers\(input\.layers\)/);
-  assert.match(projectStore, /schemaVersion: 4/);
+  assert.match(projectStore, /schemaVersion: 5/);
 });
 
 test('survey-plan model applies layer visibility and renders polyline annotations', () => {
@@ -69,7 +69,7 @@ test('drawing viewport exposes bounded zoom controls and fit-to-view reset', () 
 test('drawing viewport supports pointer-drag panning in screen-space units', () => {
   assert.match(app, /onPointerDown=\{startPan\}/);
   assert.match(app, /onPointerMove=\{movePan\}/);
-  assert.match(app, /onPointerUp=\{endPan\}/);
+  assert.match(app, /onPointerUp=\{endPointer\}/);
   assert.match(app, /getBoundingClientRect\(\)/);
   assert.match(app, /setPan\(\{\s*x: drag\.panX/);
   assert.match(app, /style=\{\{ touchAction: 'none'/);
@@ -116,4 +116,55 @@ test('custom layer definitions are retained by IndexedDB project records and JSO
   assert.match(projectStore, /schemaVersion: 5/);
   assert.match(drawing, /const MAX_CUSTOM_LAYERS = 20/);
   assert.match(drawing, /color: validLayerColor\(layer\.color, '#526d7a'\)/);
+});
+
+
+test('feature editing can only be enabled in the contextual drawing workspace', () => {
+  assert.match(app, /const \[directEditEnabled, setDirectEditEnabled\] = useState\(false\)/);
+  assert.match(app, /Enable feature editing/);
+  assert.match(app, /Finish feature editing/);
+  assert.equal((app.match(/editable=\{directEditEnabled\}/g) ?? []).length, 1);
+  assert.match(app, /onAnnotationMove=\{moveAnnotationVertex\}/);
+});
+
+test('selected line and polyline annotations expose draggable vertex handles', () => {
+  assert.match(app, /className="plot-vertex-handle"/);
+  assert.match(app, /renderHandles\(annotation, vertices\)/);
+  assert.match(app, /startVertexDrag\(event, annotation, index\)/);
+  assert.match(app, /setPointerCapture\?\.\(event\.pointerId\)/);
+  assert.match(app, /aria-label=\{label\}/);
+  assert.match(app, /ArrowLeft: \[-1, 0\]/);
+  assert.match(app, /ArrowRight: \[1, 0\]/);
+  assert.match(app, /unitStep = 1 \/ \(view\.scale \* view\.zoom\)/);
+});
+
+test('pointer movement converts SVG viewBox positions back into project coordinates', () => {
+  assert.match(app, /screenPointToDrawingCoordinate\(viewBoxPoint/);
+  assert.match(app, /getScreenCTM\?\.\(\)/);
+  assert.match(app, /createSVGPoint\(\)/);
+  assert.match(app, /const rect = svgRef\.current\?\.getBoundingClientRect\(\)/);
+  assert.match(app, /scale: drag\.view\.scale/);
+  assert.match(app, /zoom: drag\.view\.zoom/);
+  assert.match(app, /pan: drag\.view\.pan/);
+  assert.match(drawing, /export function screenPointToDrawingCoordinate/);
+});
+
+test('vertex movement edits annotation geometry without mutating parcel field points', () => {
+  const movement = app.slice(app.indexOf('const moveAnnotationVertex ='), app.indexOf('const toggleDrawingLayer ='));
+  assert.match(movement, /isDrawingObjectLocked\(existing, drawingLayers\)/);
+  assert.match(movement, /item\.kind === 'label'/);
+  assert.match(movement, /item\.kind === 'line'/);
+  assert.match(movement, /item\.kind === 'polyline'/);
+  assert.match(movement, /setAnnotations\(current => current\.map/);
+  assert.match(movement, /duplicatesAdjacent/);
+  assert.match(movement, /easting === Number\(other\.easting\)/);
+  assert.doesNotMatch(movement, /setPoints/);
+  assert.match(app, /const coords = result\?\.points\.map\(toScreen\)/);
+});
+
+test('parcel preview never receives the contextual feature edit handler', () => {
+  const calls = app.match(/<Plot points=\{points\} result=\{summary\} annotations=\{visibleAnnotations\} layers=\{drawingLayers\}[^>]*\/>/g) ?? [];
+  assert.equal(calls.length, 2);
+  assert.doesNotMatch(calls[0], /editable=|onAnnotationMove=/);
+  assert.match(calls[1], /editable=\{directEditEnabled\}/);
 });

@@ -277,6 +277,37 @@ export function getDrawingCoordinates(objects = []) {
   );
 }
 
+
+/**
+ * Invert the screen-space plot transform without altering source coordinates.
+ * screenPoint is expressed in the SVG viewBox coordinate system (not browser pixels).
+ */
+export function screenPointToDrawingCoordinate(screenPoint, view = {}) {
+  const x = Number(screenPoint?.x);
+  const y = Number(screenPoint?.y);
+  const width = Number(view.width ?? 760);
+  const height = Number(view.height ?? 510);
+  const centerE = Number(view.centerE);
+  const centerN = Number(view.centerN);
+  const scale = Number(view.scale);
+  const zoom = Number(view.zoom ?? 1);
+  const panX = Number(view.pan?.x ?? 0);
+  const panY = Number(view.pan?.y ?? 0);
+
+  if (![x, y, width, height, centerE, centerN, scale, zoom, panX, panY].every(Number.isFinite)) {
+    throw new TypeError('Screen position and drawing view must contain finite numbers.');
+  }
+  if (width <= 0 || height <= 0 || scale <= 0 || zoom <= 0) {
+    throw new RangeError('Drawing view width, height, scale and zoom must be greater than zero.');
+  }
+
+  const unitsPerScreenPixel = 1 / (scale * zoom);
+  return {
+    easting: centerE + (x - width / 2 - panX) * unitsPerScreenPixel,
+    northing: centerN - (y - height / 2 - panY) * unitsPerScreenPixel
+  };
+}
+
 export function drawingLineAppearance(category, layer = null) {
   let appearance;
   switch (category) {
