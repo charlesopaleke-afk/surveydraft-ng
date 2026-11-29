@@ -15,7 +15,7 @@
 - Polygon closure, area and perimeter.
 - Orientation, duplicate and self-intersection checks.
 - Unit tests and numeric fixtures added in `computation.test.mjs`.
-- The committed Node.js suite contains 17 checks and passed in a local test run.
+- The committed Node.js suite contains 18 checks and passed in a local test run.
 - Additional independent benchmark review remains outstanding.
 
 **Implemented:** `geometry.mjs` now contains coordinate validation, segment distances, whole-circle azimuths, quadrantal bearings, polygon area/perimeter, orientation diagnostics, repeated closing-point normalization and self-intersection detection. `traverse.mjs` contains traverse closure, relative precision, Bowditch adjustment and Transit adjustment.

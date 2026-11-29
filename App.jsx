@@ -207,7 +207,7 @@ export default function App() {
       <main className="main-content">
         <header className="topbar">
           <div>
-            <div className="breadcrumb">Workspace / <strong>{escapeText(projectName)}</strong></div>
+            <div className="breadcrumb">Workspace / <strong>{projectName}</strong></div>
             <h1>{activeTab === 'traverse' ? 'Traverse computation' : activeTab === 'details' ? 'Segment report' : 'Parcel plotting studio'}</h1>
           </div>
           <div className="top-actions">
@@ -239,7 +239,7 @@ export default function App() {
               <div className="panel drawing-panel">
                 <div className="panel-heading"><div><strong>Parcel drawing</strong><small>Coordinate-space preview · equal axis scale</small></div><span className="live-pill">● Live calculation</span></div>
                 <div className="plot-wrap"><Plot points={points} result={summary} /></div>
-                <div className="plot-footer"><span>North arrow indicates grid north only</span><span>Illustrative sample coordinates</span></div>
+                <div className="plot-footer"><span>North arrow indicates grid north only</span><span>Drawing preview only · not a print-ready survey plan</span></div>
               </div>
               <div className="panel input-panel">
                 <div className="panel-heading"><div><strong>Coordinate points</strong><small>Point order is preserved</small></div></div>

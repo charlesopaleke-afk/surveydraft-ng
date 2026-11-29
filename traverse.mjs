@@ -8,8 +8,16 @@ export function calculateTraverse(sides) {
   }
 
   const computedSides = sides.map((side, index) => {
-    const distance = Number(side.distance);
-    const azimuthDegrees = Number(side.azimuthDegrees);
+    const distanceInput = side.distance;
+    const azimuthInput = side.azimuthDegrees;
+    if (
+      distanceInput === null || distanceInput === undefined || String(distanceInput).trim() === '' ||
+      azimuthInput === null || azimuthInput === undefined || String(azimuthInput).trim() === ''
+    ) {
+      throw new GeometryValidationError(['Traverse side ' + (index + 1) + ' has a missing distance or azimuth.']);
+    }
+    const distance = Number(distanceInput);
+    const azimuthDegrees = Number(azimuthInput);
     if (!Number.isFinite(distance) || distance <= 0) {
       throw new GeometryValidationError(['Traverse side ' + (index + 1) + ' must have a positive finite distance.']);
     }

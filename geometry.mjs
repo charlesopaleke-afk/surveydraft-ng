@@ -8,7 +8,7 @@ export class GeometryValidationError extends Error {
 
 export function normalizePolygonPoints(points, tolerance = 1e-9) {
   const normalized = points.map((point, index) => ({
-    id: String(point.id ?? index + 1),
+    id: String(point.id ?? '').trim() || String(index + 1),
     easting: Number(point.easting),
     northing: Number(point.northing),
     beaconId: point.beaconId ? String(point.beaconId) : ''

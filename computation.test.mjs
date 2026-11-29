@@ -184,3 +184,16 @@ test('Transit adjustment blocks a zero departure denominator', () => {
   ];
   assert.throws(() => adjustTraverse(sides, 'transit'), /sum of absolute departures is zero/);
 });
+
+test('blank traverse distance or azimuth is rejected instead of becoming zero', () => {
+  assert.throws(() => calculateTraverse([
+    { id: '1', distance: 10, azimuthDegrees: 0 },
+    { id: '2', distance: '', azimuthDegrees: 90 },
+    { id: '3', distance: 10, azimuthDegrees: 180 }
+  ]), /missing distance or azimuth/);
+  assert.throws(() => calculateTraverse([
+    { id: '1', distance: 10, azimuthDegrees: 0 },
+    { id: '2', distance: 10, azimuthDegrees: '' },
+    { id: '3', distance: 10, azimuthDegrees: 180 }
+  ]), /missing distance or azimuth/);
+});
