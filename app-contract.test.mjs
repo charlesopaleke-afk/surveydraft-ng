@@ -155,7 +155,7 @@ test('vertex movement edits annotation geometry without mutating parcel field po
   assert.match(movement, /item\.kind === 'label'/);
   assert.match(movement, /item\.kind === 'line'/);
   assert.match(movement, /item\.kind === 'polyline'/);
-  assert.match(movement, /setAnnotations\(current => current\.map/);
+  assert.match(movement, /setAnnotationsWithHistory\(current => current\.map/);
   assert.match(movement, /duplicatesAdjacent/);
   assert.match(movement, /easting === Number\(other\.easting\)/);
   assert.doesNotMatch(movement, /setPoints/);
