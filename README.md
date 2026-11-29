@@ -17,10 +17,10 @@ The goal is to reduce repetitive drafting work: import coordinates, validate the
 - Development roadmap: `ROADMAP.md`
 - Product decisions: `DECISIONS.md`
 - Geometry and traverse computation modules: implemented in `geometry.mjs` and `traverse.mjs`
-- Automated checks: 50 computation/drawing tests in `computation.test.mjs` and 28 React app-contract tests in `app-contract.test.mjs` (78 total). Run `npm test`; independent survey benchmark review remains outstanding.
-- PWA user interface: initial coordinate-entry and plotting workspace implemented
+- Automated checks: 50 computation/drawing tests in `computation.test.mjs` and 29 React app-contract tests in `app-contract.test.mjs` (79 total). Run `npm test`; independent survey benchmark review remains outstanding.
+- PWA user interface: initial coordinate-entry and plotting workspace implemented; Vite now copies the root service worker, manifest and app icon to stable URLs in the production build output
 - A4/A3 landscape sheet preview and vector PDF renderer implemented; independent physical-scale validation and licensed-surveyor template review remain outstanding
-- Cloudflare resources: planned, not yet provisioned or connected
+- Cloudflare QA: an isolated GitHub-linked Pages preview is deployed for testing; production deployments are disabled. The planned Workers, D1 and R2 resources are not yet provisioned.
 - Regulatory and template validation: requires review by practising licensed surveyors and relevant authorities
 
 The earlier UI prototype is a proof of concept, not the production computation or PDF engine. Do not treat its sample coordinates or outputs as actual survey work.
@@ -71,7 +71,7 @@ Cloudflare is the planned hosting and backend platform.
 
 ### Cloudflare implementation approach
 
-- Use Workers with Static Assets for this new application rather than starting a new Cloudflare Pages project.
+- The current QA site is a temporary Cloudflare Pages preview only. The intended production architecture remains Workers with Static Assets; no production Worker, D1 database or R2 bucket has been provisioned.
 - Keep the API under the same application origin, using routes such as `/api/projects` and `/api/exports`.
 - Keep IndexedDB as the offline/local workspace. D1 and R2 provide cloud persistence and file storage when authenticated synchronization is implemented.
 - Do not store binary PDFs or large uploaded files in D1; use R2 for objects and D1 for searchable metadata.
@@ -210,4 +210,4 @@ npm test
 npm run build
 ```
 
-The production build command runs the Node.js test suite first and only invokes Vite when the tests pass. `npm run verify` is an alias for the same combined check. Configure a future Cloudflare Workers Build command as `npm run build` so an approved deployment build also runs the computation and layout tests. Cloudflare Git integration is not connected yet. This repository intentionally stays flat, so no nested GitHub Actions workflow directory has been added.
+The production build command runs the Node.js test suite first and only invokes Vite when the tests pass. `npm run verify` is an alias for the same combined check. Configure a future Cloudflare Workers Build command as `npm run build` so an approved deployment build also runs the computation and layout tests. A separate Cloudflare Pages project is currently connected to GitHub for QA preview deployments; production deployments are disabled. This repository intentionally stays flat, so no nested GitHub Actions workflow directory has been added.

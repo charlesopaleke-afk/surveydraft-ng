@@ -45,9 +45,9 @@
 - Pointer coordinates are transformed back into project coordinate space. Zero-length line segments and duplicate adjacent polyline vertices are rejected.
 - Parcel field coordinates are not directly draggable from the contextual drawing editor; raw survey coordinates remain separate from illustrative annotations.
 - Screen-only zoom in/out, fit-to-view and pointer-drag panning are implemented; project coordinates and PDF page scale are unchanged.
-- Twenty-eight app-contract tests cover layer/polyline editing, coordinate conversion, edit-mode isolation, project persistence, PDF export and viewport wiring.
+- Twenty-nine app-contract tests cover layer/polyline editing, coordinate conversion, edit-mode isolation, project persistence, PDF export and viewport wiring.
 
-**Exit:** User can create and directly edit contextual linework independently from surveyed parcel coordinates. Browser-level pointer interactions, touch behaviour, persistence and printed PDF validation remain required. The combined Node.js suite defines 78 computation and app-contract tests.
+**Exit:** User can create and directly edit contextual linework independently from surveyed parcel coordinates. Browser-level pointer interactions, touch behaviour, persistence and printed PDF validation remain required. The combined Node.js suite defines 79 computation and app-contract tests.
 
 ## Milestone 4 — Layout and vector PDF [PARTIALLY IMPLEMENTED]
 - A4/A3 landscape page model with a double-line border is implemented.
@@ -63,6 +63,7 @@
 **Exit:** PDF passes independent page-size and physical-scale validation and the template is approved for the intended jurisdiction.
 
 ## Milestone 5 — Cloudflare hosting and cloud persistence
+- A separate GitHub-linked Cloudflare Pages preview is deployed for QA on branch `cloudflare-preview`; production deployments are disabled. This is a test environment, not the planned production Workers deployment.
 - Prepare the flat-root React/Vite PWA for Cloudflare Workers + Workers Static Assets.
 - Connect the GitHub repository through Workers Builds.
 - Configure a production Worker and an isolated preview workflow.
