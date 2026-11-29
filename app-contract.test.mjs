@@ -212,3 +212,9 @@ test('arrow-key vertex nudges are recorded as individual undoable drawing edits'
   assert.ok(app.includes('onAnnotationEditEnd?.();'));
   assert.ok(app.includes('ArrowLeft: [-1, 0]'));
 });
+
+test('opening a project from the saved-project list also resets annotation history', () => {
+  assert.ok(app.includes('setPoints(record.points); replaceAnnotationState(record.annotations ?? []);'));
+  assert.equal((app.match(/setAnnotations\(record\.annotations \?\? \[\]\)/g) ?? []).length, 0);
+  assert.ok(app.includes('annotationHistoryRef.current = { past: [], future: [] }'));
+});
