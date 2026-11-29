@@ -1,5 +1,5 @@
 import { calculatePolygon } from './geometry.mjs';
-import { getDrawingCoordinates, validateDrawingObjects, drawingLineAppearance } from './drawing.mjs';
+import { getDrawingCoordinates, validateDrawingObjects, drawingLineAppearance, getVisibleDrawingObjects, DEFAULT_DRAWING_LAYERS, normalizeDrawingLayers } from './drawing.mjs';
 
 export const SURVEY_PAGE_SIZES_MM = Object.freeze({
   A4: Object.freeze({ width: 297, height: 210 }),
@@ -99,14 +99,18 @@ export function createSurveyPlanModel({
   planTitle = 'SURVEY PLAN',
   scaleFactorNote = '',
   includeCoordinateSchedule = true,
-  placement = {}
+  placement = {},
+  layers = DEFAULT_DRAWING_LAYERS
 } = {}) {
   if (!Array.isArray(points)) throw new TypeError('Survey plan needs a coordinate point array.');
   if (!SURVEY_PAGE_SIZES_MM[pageSize]) throw new TypeError('Choose A4 or A3 paper size.');
   const denominator = Number(scale);
   if (!Number.isFinite(denominator) || denominator <= 0) throw new TypeError('Scale denominator must be a positive number.');
   const result = calculatePolygon(points, { unit });
-  const validAnnotations = annotations.filter(item => validateDrawingObjects([item]).valid);
+  const validAnnotations = getVisibleDrawingObjects(
+    annotations.filter(item => validateDrawingObjects([item]).valid),
+    layers
+  );
   const drawingCoordinates = getDrawingCoordinates(validAnnotations);
   const allCoordinates = [...result.points, ...drawingCoordinates];
   const minE = Math.min(...allCoordinates.map(point => Number(point.easting)));
@@ -220,19 +224,29 @@ export function createSurveyPlanModel({
   }
 
   validAnnotations.forEach(annotation => {
+    const appearance = drawingLineAppearance(annotation.category);
+    const color = annotation.category === 'proposed-road' ? COLORS.proposed
+      : annotation.category === 'road' ? COLORS.road
+      : annotation.category === 'reference-line' ? COLORS.muted
+      : COLORS.boundary;
     if (annotation.kind === 'line') {
       const start = projectToPage(annotation.start);
       const end = projectToPage(annotation.end);
-      const appearance = drawingLineAppearance(annotation.category);
-      const color = annotation.category === 'proposed-road' ? COLORS.proposed
-        : annotation.category === 'road' ? COLORS.road
-        : COLORS.boundary;
       commands.push({
         type: 'line', x1: start.x, y1: start.y, x2: end.x, y2: end.y,
         stroke: color, lineWidth: Math.max(0.22, appearance.width * 0.13),
         dash: annotation.lineStyle === 'dotted' ? 'dotted' : annotation.lineStyle === 'dashed' ? 'dashed' : ''
       });
       addText(commands, (start.x + end.x) / 2, (start.y + end.y) / 2 + 2, annotation.label, 5.5, { align: 'center', color });
+    } else if (annotation.kind === 'polyline') {
+      const polylinePoints = annotation.vertices.map(projectToPage);
+      commands.push({
+        type: 'polyline', points: polylinePoints, stroke: color,
+        lineWidth: Math.max(0.22, appearance.width * 0.13),
+        dash: annotation.lineStyle === 'dotted' ? 'dotted' : annotation.lineStyle === 'dashed' ? 'dashed' : ''
+      });
+      const middle = polylinePoints[Math.floor(polylinePoints.length / 2)];
+      addText(commands, middle.x, middle.y + 2, annotation.label, 5.5, { align: 'center', color });
     } else if (annotation.kind === 'label') {
       const anchor = projectToPage(annotation.anchor);
       addText(commands, anchor.x, anchor.y, annotation.label, 6, { bold: true, color: COLORS.ink });
@@ -287,6 +301,7 @@ export function createSurveyPlanModel({
   return {
     pageSize,
     page,
+    layers: normalizeDrawingLayers(layers),
     templateId,
     template,
     planTitle: String(planTitle || 'SURVEY PLAN'),
@@ -320,7 +335,8 @@ export function renderSurveyPlanSvg(model) {
     }
     if (command.type === 'polyline') {
       const pts = command.points.map(point => point.x + ',' + (page.height - point.y)).join(' ');
-      return '<polyline points="' + pts + '" fill="none" stroke="' + command.stroke + '" stroke-width="' + command.lineWidth + '" stroke-linejoin="round"/>';
+      const dash = command.dash === 'dotted' ? ' stroke-dasharray="0.6 1.4"' : command.dash === 'dashed' ? ' stroke-dasharray="3 2"' : '';
+      return '<polyline points="' + pts + '" fill="none" stroke="' + command.stroke + '" stroke-width="' + command.lineWidth + '" stroke-linejoin="round"' + dash + '/>';
     }
     if (command.type === 'circle') {
       return '<circle cx="' + command.x + '" cy="' + (page.height - command.y) + '" r="' + command.radius + '" fill="' + (command.fill ?? 'none') + '" stroke="' + (command.stroke ?? 'none') + '" stroke-width="' + (command.lineWidth ?? 0.2) + '"/>';
@@ -383,6 +399,7 @@ export function buildSurveyPlanPdf(model) {
       commands.push('q', pdfNumber(item.lineWidth * mmToPt) + ' w', pdfColor(item.stroke, true));
       commands.push(pdfNumber(item.points[0].x * mmToPt) + ' ' + pdfNumber(item.points[0].y * mmToPt) + ' m');
       item.points.slice(1).forEach(point => commands.push(pdfNumber(point.x * mmToPt) + ' ' + pdfNumber(point.y * mmToPt) + ' l'));
+      commands.push(item.dash === 'dotted' ? '[1 2] 0 d' : item.dash === 'dashed' ? '[4 2] 0 d' : '[] 0 d');
       commands.push('S', 'Q');
     } else if (item.type === 'circle') {
       const x = item.x * mmToPt;

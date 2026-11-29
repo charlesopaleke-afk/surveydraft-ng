@@ -27,11 +27,16 @@
 - Storage errors are shown without silently discarding the active project.
 
 ## D. Drawing annotations
-- User can add a road as a line/polyline in drawing coordinates.
-- User can add labels and contextual reference lines.
-- Surveyed boundary objects and illustrative objects are distinguishable.
-- User can edit, hide, lock and delete annotations.
-- Annotations remain anchored when viewport scale changes.
+- [x] User can add roads, proposed roads, adjoining boundaries and reference lines as coordinate-based lines or multi-vertex polylines.
+- [x] User can add text labels and notes at coordinate anchors.
+- [x] Parcel boundary coordinates remain separate from contextual drawing linework.
+- [x] Four default layers group roads/access, adjoining context, references and text/notes.
+- [x] Each default layer can be hidden or locked; objects in locked layers cannot be edited or deleted until unlocked.
+- [x] Polyline vertex lists can be edited by replacing ordered Easting,Northing coordinate pairs.
+- [x] Layer visibility and lock states are preserved in local projects and JSON backups.
+- [x] Static app-contract checks confirm the React controls are wired to layer, polyline, project persistence and PDF export functions.
+- [ ] Custom layer creation, per-layer styling and interactive drag-to-edit remain outstanding.
+- [ ] Pan/zoom viewport controls remain outstanding.
 
 ## E. Layout
 - [x] Current prototype supports A4 and A3 landscape sheets; portrait orientation is not implemented.
@@ -39,13 +44,19 @@
 - [x] A plot that does not fit causes a visible warning; PDF export is blocked and the selected scale is never silently changed.
 - [x] Title-block fields include owner, locality, LGA, state, surveyor name, registration number, plan number and survey date.
 - [x] Grid-north arrow, graphical scale, beacon labels, boundary distances and quadrantal bearings are included in the draft output.
-- [x] Standard, compact and expanded double-border layout profiles are selectable; the profiles are formatting choices, not claims of statutory approval.\n- [x] Plan title and an optional manually entered scale-factor/vector note are editable. The note is printed verbatim and is never computed by the app.\n- [x] Page-space X/Y placement offsets move the drawing in millimetres without changing its scale; fit checks respond to the offsets.\n- [x] An optional coordinate schedule prints original entered point IDs, Eastings and Northings. Current single-sheet schedule limit is 30 points; larger schedules are blocked rather than silently truncated.\n- [ ] Firm-specific and jurisdiction-specific template profiles still require licensed-surveyor review and additional variants.
+- [x] Standard, compact and expanded double-border layout profiles are selectable; the profiles are formatting choices, not claims of statutory approval.
+- [x] Plan title and an optional manually entered scale-factor/vector note are editable. The note is printed verbatim and is never computed by the app.
+- [x] Page-space X/Y placement offsets move the drawing in millimetres without changing its scale; fit checks respond to the offsets.
+- [x] An optional coordinate schedule prints original entered point IDs, Eastings and Northings. Current single-sheet schedule limit is 30 points; larger schedules are blocked rather than silently truncated.
+- [ ] Firm-specific and jurisdiction-specific template profiles still require licensed-surveyor review and additional variants.
 - [ ] True-north support and convergence handling are not implemented; current north arrow is explicitly grid north.
 
 ## F. PDF export
 - [x] Export produces a vector-based PDF from drawing commands rather than a screenshot.
 - [x] A4/A3 landscape page dimensions are set in the PDF page MediaBox.
-- [x] Model-level physical scale conversion is covered by tests for metre and feet projects.\n- [x] Page placement offsets and fixed-scale invariance are covered by tests.\n- [x] Template profiles, coordinate schedules and scale-factor note handling are covered by tests.
+- [x] Model-level physical scale conversion is covered by tests for metre and feet projects.
+- [x] Page placement offsets and fixed-scale invariance are covered by tests.
+- [x] Template profiles, coordinate schedules and scale-factor note handling are covered by tests.
 - [ ] Independent measurement of a known-length line on a printed/exported PDF at 100% remains required.
 - [ ] Label collision, clipping and legibility checks require visual and print review.
 - [x] Draft status is printed on the sheet.

@@ -33,3 +33,20 @@
 .coordinate-schedule-editor .report-table td:first-child{font-weight:700;color:#365969}
 .coordinate-schedule-editor .subtle-text{margin:10px 15px 13px}
 @media(max-width:760px){.plan-settings{grid-template-columns:1fr 1fr}.plan-settings .plan-checkbox{grid-column:1/-1}}
+
+
+/* Drawing layers and multi-vertex annotation editor */
+.drawing-layers-panel{margin-bottom:14px}
+.drawing-layer-list{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;padding:12px 14px}
+.drawing-layer-row{display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px;padding:10px;border:1px solid #e4ebed;border-radius:8px;background:#fbfcfc}
+.drawing-layer-row strong{font-size:10px;color:#34515f}
+.drawing-layer-row small{font-size:9px;color:#84959c;text-align:right}
+.drawing-layer-row label{display:flex;align-items:center;gap:5px;font-size:9px;color:#6e818a}
+.drawing-layer-row input{width:13px;height:13px;margin:0;accent-color:#237b53}
+.annotation-form textarea,.polyline-edit-row textarea{width:100%;min-height:76px;border:1px solid #dce5e8;border-radius:7px;padding:8px 9px;background:#fff;color:#294653;font:11px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;resize:vertical}
+.polyline-edit-row td{background:#f8fafb}
+.polyline-edit-row label{display:grid;gap:7px;font-size:10px;font-weight:700;color:#607681;white-space:normal}
+.polyline-edit-row textarea{min-height:70px;max-width:620px}
+.annotation-table input:disabled,.polyline-edit-row textarea:disabled{background:#f0f3f4;color:#8b9aa0;cursor:not-allowed}
+@media(max-width:1000px){.drawing-layer-list{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){.drawing-layer-list{grid-template-columns:1fr 1fr;gap:6px;padding:9px}.drawing-layer-row{padding:8px;gap:6px}.drawing-layer-row strong{font-size:9px}.annotation-form textarea{min-height:85px}}

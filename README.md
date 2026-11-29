@@ -4,7 +4,7 @@
 
 SurveyDraft NG is an installable Progressive Web App (PWA) concept for turning field-obtained coordinates into measured parcel drawings and customizable survey-plan PDF drafts.
 
-The goal is to reduce repetitive drafting work: import coordinates, validate them, calculate geometry, plot the parcel, add roads and other drawing annotations, arrange a page layout, and export a vector PDF for professional review.
+The goal is to reduce repetitive drafting work: import coordinates, validate them, calculate geometry, plot the parcel, add contextual linework and multi-vertex paths, control drawing layers, arrange a page layout, and export a vector PDF for professional review.
 
 ## Project status
 
@@ -17,7 +17,7 @@ The goal is to reduce repetitive drafting work: import coordinates, validate the
 - Development roadmap: `ROADMAP.md`
 - Product decisions: `DECISIONS.md`
 - Geometry and traverse computation modules: implemented in `geometry.mjs` and `traverse.mjs`
-- Automated numeric tests: 35 test cases are defined in `computation.test.mjs`; run `npm test` in the project environment before relying on them. Independent survey benchmark review remains outstanding
+- Automated checks: 41 computation/drawing tests in `computation.test.mjs` and 7 React app-contract tests in `app-contract.test.mjs` (48 total). Run `npm test`; independent survey benchmark review remains outstanding.
 - PWA user interface: initial coordinate-entry and plotting workspace implemented
 - A4/A3 landscape sheet preview and vector PDF renderer implemented; independent physical-scale validation and licensed-surveyor template review remain outstanding
 - Cloudflare resources: planned, not yet provisioned or connected
@@ -49,8 +49,10 @@ The earlier UI prototype is a proof of concept, not the production computation o
 - Editable coordinate rows and segment report.
 - PWA shell and responsive plotting workspace.
 - A4/A3 landscape plan-sheet model, three title-block profiles, optional coordinate schedules, millimetre page placement controls, configurable title details, SVG preview and vector PDF export.
+- Roads/access, adjoining context, references and notes are grouped into four layers with visibility and edit locks.
+- Road, adjoining-boundary and reference polylines can be entered and edited as ordered coordinate pairs.
 
-Basic A4/A3 sheet profiles, optional coordinate schedules, millimetre page placement offsets and vector PDF export are implemented. Independent PDF print-measurement validation and cloud synchronization remain outstanding.
+Basic A4/A3 sheet profiles, optional coordinate schedules, millimetre page placement offsets, four visibility/lock drawing layers, multi-vertex contextual polylines and vector PDF export are implemented. Independent PDF print-measurement validation and cloud synchronization remain outstanding.
 
 Advanced traverse closure, Bowditch and Transit adjustments, verified coordinate transformations, CAD/DXF export, cloud sync and team collaboration are planned for later milestones. Raw field coordinates must remain preserved; adjustment must be a separate, explicit and auditable operation.
 
@@ -108,6 +110,7 @@ surveydraft-ng/
 ├── survey-plan.mjs
 ├── project-store.mjs
 ├── computation.test.mjs
+├── app-contract.test.mjs
 ├── manifest.webmanifest
 ├── service-worker.js
 ├── app-icon.svg

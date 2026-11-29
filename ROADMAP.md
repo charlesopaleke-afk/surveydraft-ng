@@ -34,13 +34,16 @@
 
 ## Milestone 3 — Plotting studio [PARTIALLY IMPLEMENTED]
 - Coordinate-space SVG rendering and point/segment labels are implemented.
-- Pan/zoom/fit remains outstanding.
-- Point and dimension labels are implemented.
 - Coordinate-anchored roads, proposed roads, adjoining boundaries, reference lines and text labels are implemented.
-- Annotation labels and endpoints can be edited or removed.
-- Advanced drawing layers, arbitrary polyline editing, pan/zoom and style controls remain outstanding.
+- Four default layers group Roads & Access, Adjoining Context, References and Text & Notes.
+- Layer visibility and edit locks are implemented; hidden annotations are excluded from plot extents and the survey-plan sheet.
+- Road, adjoining-boundary and reference polylines support ordered coordinate input and vertex-list editing.
+- Annotation labels, line endpoints and polyline vertices can be edited or removed; locked layers prevent object edits and deletion.
+- Layer state and polyline data are retained in local projects and JSON backups.
+- Seven app-contract tests check that the layer/polyline UI, project persistence and PDF export controls are wired to the domain model.
+- Custom layer creation, per-layer styles, interactive drag-to-edit and pan/zoom remain outstanding.
 
-**Exit:** User can create and edit a plot and coordinate-anchored contextual drawing. The basic editor and annotation CRUD are implemented; advanced layers, freehand polylines and pan/zoom remain outstanding.
+**Exit:** User can create and edit a coordinate-derived parcel plot with contextual multilayer linework and polylines. Browser-level layer, persistence and viewport testing remains required. The combined Node.js suite defines 48 computation and app-contract tests.
 
 ## Milestone 4 — Layout and vector PDF [PARTIALLY IMPLEMENTED]
 - A4/A3 landscape page model with a double-line border is implemented.
@@ -49,7 +52,9 @@
 - Editable owner, locality, LGA, state, surveyor, registration, plan number and date fields are implemented.
 - Grid-north arrow, graphical scale, beacon IDs, boundary distances, quadrantal bearings and coordinate-reference note are implemented.
 - SVG sheet preview and vector PDF export are implemented in `survey-plan.mjs`.
-- Three template profiles, optional point-coordinate schedules (up to 30 points per sheet), manually entered scale-factor/vector notes and X/Y page shifts in millimetres are implemented.\n- Nine physical layout/PDF tests are defined; independent print measurement and licensed-surveyor review remain outstanding.\n- The production build command now runs the Node.js test suite before Vite.
+- Three template profiles, optional point-coordinate schedules (up to 30 points per sheet), manually entered scale-factor/vector notes and X/Y page shifts in millimetres are implemented.
+- Physical layout, vector-rendering, layer visibility and persistence tests are defined; independent print measurement and licensed-surveyor review remain outstanding.
+- The production build command now runs the Node.js test suite before Vite.
 
 **Exit:** PDF passes independent page-size and physical-scale validation and the template is approved for the intended jurisdiction.
 

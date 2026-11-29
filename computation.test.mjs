@@ -200,9 +200,15 @@ test('blank traverse distance or azimuth is rejected instead of becoming zero', 
 
 import {
   createLineAnnotation,
+  createPolylineAnnotation,
   createTextAnnotation,
   validateDrawingObjects,
-  getDrawingCoordinates
+  getDrawingCoordinates,
+  DEFAULT_DRAWING_LAYERS,
+  normalizeDrawingLayers,
+  getVisibleDrawingObjects,
+  isDrawingObjectLocked,
+  parseDrawingVertices
 } from './drawing.mjs';
 import {
   createProjectRecord,
@@ -291,7 +297,7 @@ test('project snapshot preserves raw points and drawing annotations', () => {
   });
   assert.equal(record.points[0].easting, 100);
   assert.equal(record.annotations[0].start.easting, 90);
-  assert.equal(record.schemaVersion, 3);
+  assert.equal(record.schemaVersion, 4);
 });
 
 test('project backup exports and imports a versioned JSON record', () => {
@@ -475,10 +481,122 @@ test('saved project records retain template and page-placement settings', async 
     planOffsetXmm: 4.5,
     planOffsetYmm: -2
   });
-  assert.equal(record.schemaVersion, 3);
+  assert.equal(record.schemaVersion, 4);
   assert.equal(record.templateId, 'expanded');
   assert.equal(record.planTitle, 'AS-BUILT SURVEY');
   assert.equal(record.includeCoordinateSchedule, false);
   assert.equal(record.planOffsetXmm, 4.5);
   assert.equal(record.planOffsetYmm, -2);
+});
+
+
+test('polyline creation validates and preserves ordered project-coordinate vertices', () => {
+  const polyline = createPolylineAnnotation({
+    id: 'road-path-1', category: 'road', label: 'ACCESS ROAD',
+    layerId: 'roads', lineStyle: 'dashed',
+    vertices: [
+      { easting: 0, northing: 0 },
+      { easting: 10, northing: 5 },
+      { easting: 20, northing: 5 }
+    ]
+  });
+  assert.equal(polyline.kind, 'polyline');
+  assert.equal(polyline.vertices.length, 3);
+  assert.equal(polyline.vertices[1].easting, 10);
+  assert.equal(polyline.layerId, 'roads');
+  assert.equal(validateDrawingObjects([polyline]).valid, true);
+  assert.throws(() => createPolylineAnnotation({
+    category: 'road', label: 'Bad path',
+    vertices: [{ easting: 1, northing: 1 }, { easting: 1, northing: 1 }]
+  }), /consecutive duplicate vertices/);
+});
+
+test('polyline coordinate parser reads newline and semicolon separated pairs', () => {
+  const points = parseDrawingVertices('100,200\n110,210\n120,220');
+  assert.equal(points.length, 3);
+  assert.equal(points[2].northing, 220);
+  const semicolon = parseDrawingVertices('100,200;110,210');
+  assert.equal(semicolon.length, 2);
+  assert.throws(() => parseDrawingVertices('100,200'), /at least two coordinate rows/);
+  assert.throws(() => parseDrawingVertices('100,200\n110'), /must contain Easting,Northing/);
+});
+
+test('drawing layers hide and lock objects without deleting them', () => {
+  const roads = createLineAnnotation({
+    id: 'roads-hidden', category: 'road', label: 'ROAD',
+    start: { easting: 0, northing: 0 }, end: { easting: 10, northing: 0 },
+    layerId: 'roads'
+  });
+  const reference = createTextAnnotation({
+    id: 'reference-locked', label: 'REFERENCE',
+    anchor: { easting: 5, northing: 5 }, layerId: 'references'
+  });
+  const layers = normalizeDrawingLayers([
+    { id: 'roads', name: 'Road network', visible: false, locked: false },
+    { id: 'references', name: 'Reference layer', visible: true, locked: true }
+  ]);
+  assert.equal(layers.length, DEFAULT_DRAWING_LAYERS.length);
+  assert.equal(getVisibleDrawingObjects([roads, reference], layers).length, 1);
+  assert.equal(getVisibleDrawingObjects([roads, reference], layers)[0].id, 'reference-locked');
+  assert.equal(isDrawingObjectLocked(reference, layers), true);
+  assert.equal(isDrawingObjectLocked(roads, layers), false);
+});
+
+test('drawing coordinate collector includes every polyline vertex', () => {
+  const polyline = createPolylineAnnotation({
+    id: 'boundary-path', category: 'adjoining-boundary', label: 'ADJOINING BOUNDARY',
+    vertices: [{ easting: 1, northing: 2 }, { easting: 3, northing: 4 }, { easting: 5, northing: 6 }]
+  });
+  const coordinates = getDrawingCoordinates([polyline]);
+  assert.equal(coordinates.length, 3);
+  assert.equal(coordinates[2].easting, 5);
+});
+
+test('survey-plan renderer draws visible polylines and ignores hidden layer extents', async () => {
+  const { createSurveyPlanModel, renderSurveyPlanSvg } = await import('./survey-plan.mjs');
+  const path = createPolylineAnnotation({
+    id: 'path-visible', category: 'road', label: 'VISIBLE ACCESS ROAD',
+    layerId: 'roads',
+    vertices: [
+      { easting: 2, northing: 2 },
+      { easting: 5, northing: 7 },
+      { easting: 8, northing: 2 }
+    ]
+  });
+  const hidden = createLineAnnotation({
+    id: 'hidden-reference', category: 'reference-line', label: 'HIDDEN EXTENT',
+    layerId: 'references',
+    start: { easting: 10000, northing: 10000 },
+    end: { easting: 10100, northing: 10000 }
+  });
+  const layers = normalizeDrawingLayers([{ id: 'references', visible: false, locked: false }]);
+  const model = createSurveyPlanModel({
+    points: square, annotations: [path, hidden], layers,
+    unit: 'm', pageSize: 'A4', scale: 500, includeCoordinateSchedule: false
+  });
+  assert.equal(model.fit.fits, true);
+  assert.ok(model.commands.some(command => command.type === 'polyline' && command.points.length === 3));
+  assert.ok(model.commands.some(command => command.type === 'text' && command.text === 'VISIBLE ACCESS ROAD'));
+  assert.equal(model.commands.some(command => command.type === 'text' && command.text === 'HIDDEN EXTENT'), false);
+  const svg = renderSurveyPlanSvg(model);
+  assert.ok(svg.includes('<polyline'));
+  assert.equal(svg.includes('HIDDEN EXTENT'), false);
+});
+
+test('project backup retains drawing-layer visibility and lock state', () => {
+  const backup = serializeProjectBackup({
+    name: 'Layer test project',
+    points: square,
+    annotations: [],
+    layers: [
+      { id: 'roads', name: 'Roads off', visible: false, locked: true },
+      { id: 'references', name: 'References locked', visible: true, locked: true }
+    ]
+  });
+  const restored = parseProjectBackup(backup);
+  const restoredLayers = normalizeDrawingLayers(restored.layers);
+  assert.equal(restored.schemaVersion, 4);
+  assert.equal(restoredLayers.find(layer => layer.id === 'roads').visible, false);
+  assert.equal(restoredLayers.find(layer => layer.id === 'roads').locked, true);
+  assert.equal(restoredLayers.find(layer => layer.id === 'references').locked, true);
 });

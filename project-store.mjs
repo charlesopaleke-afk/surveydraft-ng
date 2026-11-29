@@ -1,3 +1,5 @@
+import { normalizeDrawingLayers } from './drawing.mjs';
+
 const DATABASE_NAME = 'surveydraft-ng-local';
 const DATABASE_VERSION = 1;
 const STORE_NAME = 'projects';
@@ -18,7 +20,7 @@ export function createProjectRecord(input = {}) {
 
   const now = new Date().toISOString();
   return {
-    schemaVersion: 3,
+    schemaVersion: 4,
     id: String(input.id ?? createId()),
     name,
     unit: input.unit === 'ft' ? 'ft' : 'm',
@@ -35,6 +37,7 @@ export function createProjectRecord(input = {}) {
     includeCoordinateSchedule: input.includeCoordinateSchedule !== false,
     planOffsetXmm: Number.isFinite(Number(input.planOffsetXmm)) ? Number(input.planOffsetXmm) : 0,
     planOffsetYmm: Number.isFinite(Number(input.planOffsetYmm)) ? Number(input.planOffsetYmm) : 0,
+    layers: normalizeDrawingLayers(input.layers),
     createdAt: input.createdAt ?? now,
     updatedAt: now
   };

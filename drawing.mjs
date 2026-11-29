@@ -1,9 +1,16 @@
 const LINE_CATEGORIES = new Set(['road', 'proposed-road', 'adjoining-boundary', 'reference-line', 'custom-line']);
 const LINE_STYLES = new Set(['solid', 'dashed', 'dotted']);
 
-function makeId() {
-  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
-  return 'draw-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+export const DEFAULT_DRAWING_LAYERS = Object.freeze([
+  Object.freeze({ id: 'roads', name: 'Roads & access', visible: true, locked: false }),
+  Object.freeze({ id: 'context', name: 'Adjoining context', visible: true, locked: false }),
+  Object.freeze({ id: 'references', name: 'References', visible: true, locked: false }),
+  Object.freeze({ id: 'notes', name: 'Text & notes', visible: true, locked: false })
+]);
+
+function makeId(prefix = 'draw') {
+  if (globalThis.crypto?.randomUUID) return prefix + '-' + globalThis.crypto.randomUUID();
+  return prefix + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
 }
 
 function coordinate(value, fieldName) {
@@ -15,11 +22,73 @@ function coordinate(value, fieldName) {
   return parsed;
 }
 
-export function createLineAnnotation(input) {
+function defaultLayerFor(category, kind = 'line') {
+  if (kind === 'label') return 'notes';
+  if (category === 'road' || category === 'proposed-road') return 'roads';
+  if (category === 'reference-line') return 'references';
+  return 'context';
+}
+
+export function normalizeDrawingLayers(layers) {
+  const source = Array.isArray(layers) && layers.length ? layers : DEFAULT_DRAWING_LAYERS;
+  const supplied = new Map(source.filter(layer => layer && typeof layer === 'object' && String(layer.id ?? '').trim())
+    .map(layer => [String(layer.id), layer]));
+  return DEFAULT_DRAWING_LAYERS.map(fallback => {
+    const layer = supplied.get(fallback.id) ?? fallback;
+    return {
+      id: fallback.id,
+      name: String(layer.name ?? fallback.name).trim() || fallback.name,
+      visible: layer.visible !== false,
+      locked: layer.locked === true
+    };
+  });
+}
+
+export function getAnnotationLayerId(object) {
+  const id = String(object?.layerId ?? '').trim();
+  return DEFAULT_DRAWING_LAYERS.some(layer => layer.id === id)
+    ? id
+    : defaultLayerFor(object?.category, object?.kind);
+}
+
+export function getVisibleDrawingObjects(objects = [], layers = DEFAULT_DRAWING_LAYERS) {
+  const normalized = normalizeDrawingLayers(layers);
+  const states = new Map(normalized.map(layer => [layer.id, layer]));
+  return objects.filter(object => states.get(getAnnotationLayerId(object))?.visible !== false);
+}
+
+export function isDrawingObjectLocked(object, layers = DEFAULT_DRAWING_LAYERS) {
+  const normalized = normalizeDrawingLayers(layers);
+  return normalized.find(layer => layer.id === getAnnotationLayerId(object))?.locked === true;
+}
+
+export function parseDrawingVertices(input) {
+  const lines = String(input ?? '').split(/[\n;]+/).map(line => line.trim()).filter(Boolean);
+  if (lines.length < 2) throw new TypeError('A polyline requires at least two coordinate rows.');
+  return lines.map((line, index) => {
+    const parts = line.includes('\t') ? line.split('\t') : line.split(',');
+    if (parts.length !== 2) {
+      throw new TypeError('Polyline row ' + (index + 1) + ' must contain Easting,Northing.');
+    }
+    return {
+      easting: coordinate(parts[0], 'Polyline row ' + (index + 1) + ' Easting'),
+      northing: coordinate(parts[1], 'Polyline row ' + (index + 1) + ' Northing')
+    };
+  });
+}
+
+function validateLineProperties(input) {
   const category = String(input.category ?? 'custom-line');
   if (!LINE_CATEGORIES.has(category)) throw new RangeError('Unsupported line category.');
   const label = String(input.label ?? '').trim();
   if (!label) throw new TypeError('A line annotation label is required.');
+  const lineStyle = String(input.lineStyle ?? 'solid');
+  if (!LINE_STYLES.has(lineStyle)) throw new RangeError('Unsupported line style.');
+  return { category, label, lineStyle };
+}
+
+export function createLineAnnotation(input) {
+  const { category, label, lineStyle } = validateLineProperties(input);
   const start = {
     easting: coordinate(input.start?.easting, 'Start Easting'),
     northing: coordinate(input.start?.northing, 'Start Northing')
@@ -31,9 +100,6 @@ export function createLineAnnotation(input) {
   if (start.easting === end.easting && start.northing === end.northing) {
     throw new RangeError('A drawing line must have two distinct endpoints.');
   }
-  const lineStyle = String(input.lineStyle ?? 'solid');
-  if (!LINE_STYLES.has(lineStyle)) throw new RangeError('Unsupported line style.');
-
   return {
     id: String(input.id ?? makeId()),
     kind: 'line',
@@ -42,6 +108,34 @@ export function createLineAnnotation(input) {
     start,
     end,
     lineStyle,
+    layerId: String(input.layerId ?? defaultLayerFor(category)),
+    createdAt: input.createdAt ?? new Date().toISOString()
+  };
+}
+
+export function createPolylineAnnotation(input) {
+  const { category, label, lineStyle } = validateLineProperties(input);
+  if (!Array.isArray(input.vertices) || input.vertices.length < 2) {
+    throw new TypeError('A polyline requires at least two vertices.');
+  }
+  const vertices = input.vertices.map((point, index) => ({
+    easting: coordinate(point?.easting, 'Polyline vertex ' + (index + 1) + ' Easting'),
+    northing: coordinate(point?.northing, 'Polyline vertex ' + (index + 1) + ' Northing')
+  }));
+  for (let index = 1; index < vertices.length; index += 1) {
+    if (vertices[index].easting === vertices[index - 1].easting &&
+        vertices[index].northing === vertices[index - 1].northing) {
+      throw new RangeError('A polyline cannot contain consecutive duplicate vertices.');
+    }
+  }
+  return {
+    id: String(input.id ?? makeId('polyline')),
+    kind: 'polyline',
+    category,
+    label,
+    vertices,
+    lineStyle,
+    layerId: String(input.layerId ?? defaultLayerFor(category)),
     createdAt: input.createdAt ?? new Date().toISOString()
   };
 }
@@ -58,6 +152,7 @@ export function createTextAnnotation(input) {
       easting: coordinate(input.anchor?.easting, 'Label Easting'),
       northing: coordinate(input.anchor?.northing, 'Label Northing')
     },
+    layerId: String(input.layerId ?? 'notes'),
     createdAt: input.createdAt ?? new Date().toISOString()
   };
 }
@@ -66,10 +161,9 @@ export function validateDrawingObjects(objects) {
   const errors = [];
   if (!Array.isArray(objects)) return { valid: false, errors: ['Drawing annotations must be an array.'] };
   const ids = new Set();
-
   objects.forEach((object, index) => {
     const label = object?.label ? String(object.label) : 'Annotation ' + (index + 1);
-    if (!object || !['line', 'label'].includes(object.kind)) {
+    if (!object || !['line', 'polyline', 'label'].includes(object.kind)) {
       errors.push(label + ' has an unsupported drawing object kind.');
       return;
     }
@@ -77,23 +171,49 @@ export function validateDrawingObjects(objects) {
     if (ids.has(object.id)) errors.push('Duplicate drawing object ID: ' + object.id + '.');
     ids.add(object.id);
     if (!String(object.label ?? '').trim()) errors.push('A drawing annotation has an empty label.');
-
-    const coordinates = object.kind === 'line'
-      ? [object.start?.easting, object.start?.northing, object.end?.easting, object.end?.northing]
-      : [object.anchor?.easting, object.anchor?.northing];
-    if (coordinates.some(value => value === null || value === undefined || String(value).trim() === '' || !Number.isFinite(Number(value)))) {
-      errors.push(label + ' has missing or invalid coordinate values.');
+    if (object.layerId && !DEFAULT_DRAWING_LAYERS.some(layer => layer.id === object.layerId)) {
+      errors.push(label + ' references an unsupported drawing layer.');
     }
+
+    if (object.kind === 'label') {
+      const coordinates = [object.anchor?.easting, object.anchor?.northing];
+      if (coordinates.some(value => value === null || value === undefined || String(value).trim() === '' || !Number.isFinite(Number(value)))) {
+        errors.push(label + ' has missing or invalid coordinate values.');
+      }
+      return;
+    }
+
+    if (!LINE_CATEGORIES.has(object.category)) errors.push(label + ' has an unsupported line category.');
+    if (!LINE_STYLES.has(object.lineStyle)) errors.push(label + ' has an unsupported line style.');
+
     if (object.kind === 'line') {
-      if (!LINE_CATEGORIES.has(object.category)) errors.push(label + ' has an unsupported line category.');
-      if (!LINE_STYLES.has(object.lineStyle)) errors.push(label + ' has an unsupported line style.');
+      const coordinates = [object.start?.easting, object.start?.northing, object.end?.easting, object.end?.northing];
+      if (coordinates.some(value => value === null || value === undefined || String(value).trim() === '' || !Number.isFinite(Number(value)))) {
+        errors.push(label + ' has missing or invalid coordinate values.');
+      }
       if (Number(object.start?.easting) === Number(object.end?.easting) &&
           Number(object.start?.northing) === Number(object.end?.northing)) {
         errors.push(label + ' has identical start and end points.');
       }
+    } else {
+      if (!Array.isArray(object.vertices) || object.vertices.length < 2) {
+        errors.push(label + ' must have at least two polyline vertices.');
+      } else {
+        object.vertices.forEach((point, vertexIndex) => {
+          if (point?.easting === null || point?.easting === undefined || String(point.easting).trim() === '' ||
+              point?.northing === null || point?.northing === undefined || String(point.northing).trim() === '' ||
+              !Number.isFinite(Number(point.easting)) || !Number.isFinite(Number(point.northing))) {
+            errors.push(label + ' has an invalid coordinate at vertex ' + (vertexIndex + 1) + '.');
+          }
+          const previous = vertexIndex > 0 ? object.vertices[vertexIndex - 1] : null;
+          if (point && previous && Number(point.easting) === Number(previous.easting) &&
+              Number(point.northing) === Number(previous.northing)) {
+            errors.push(label + ' has consecutive duplicate polyline vertices.');
+          }
+        });
+      }
     }
   });
-
   return { valid: errors.length === 0, errors };
 }
 
@@ -101,6 +221,7 @@ export function getDrawingCoordinates(objects = []) {
   const coordinates = [];
   objects.forEach(object => {
     if (object.kind === 'line') coordinates.push(object.start, object.end);
+    if (object.kind === 'polyline' && Array.isArray(object.vertices)) coordinates.push(...object.vertices);
     if (object.kind === 'label') coordinates.push(object.anchor);
   });
   return coordinates.filter(point =>

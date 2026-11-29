@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import {
   calculatePolygon,
   parseCoordinateCsv,
@@ -8,10 +8,16 @@ import {
 import { calculateTraverse, adjustTraverse } from './traverse.mjs';
 import {
   createLineAnnotation,
+  createPolylineAnnotation,
   createTextAnnotation,
   validateDrawingObjects,
   getDrawingCoordinates,
-  drawingLineAppearance
+  drawingLineAppearance,
+  normalizeDrawingLayers,
+  getAnnotationLayerId,
+  getVisibleDrawingObjects,
+  isDrawingObjectLocked,
+  parseDrawingVertices
 } from './drawing.mjs';
 import { createSurveyPlanModel, renderSurveyPlanSvg, buildSurveyPlanPdf, SURVEY_PLAN_TEMPLATES } from './survey-plan.mjs';
 import {
@@ -96,17 +102,25 @@ function Plot({ points, result, annotations = [] }) {
       </defs>
       <rect width={width} height={height} fill="#fbfcfc" />
       <rect width={width} height={height} fill="url(#plot-grid)" />
-      {validAnnotations.filter(annotation => annotation.kind === 'line').map(annotation => {
-        const start = toScreen(annotation.start);
-        const end = toScreen(annotation.end);
+      {validAnnotations.filter(annotation => annotation.kind === 'line' || annotation.kind === 'polyline').map(annotation => {
+        const screenPoints = annotation.kind === 'polyline'
+          ? annotation.vertices.map(toScreen)
+          : [toScreen(annotation.start), toScreen(annotation.end)];
+        const first = screenPoints[0];
+        const last = screenPoints[screenPoints.length - 1];
+        const middle = screenPoints[Math.floor(screenPoints.length / 2)];
         const style = drawingLineAppearance(annotation.category);
+        const dash = annotation.lineStyle === 'dashed' ? '8 5' : annotation.lineStyle === 'dotted' ? '2 4' : undefined;
         return (
           <g key={annotation.id}>
-            <line x1={start.x} y1={start.y} x2={end.x} y2={end.y}
-              stroke={style.color} strokeWidth={style.width}
-              strokeDasharray={style.dash || undefined} strokeLinecap="round" />
-            <text x={(start.x + end.x) / 2} y={(start.y + end.y) / 2 - 8}
-              textAnchor="middle" className="annotation-label">{annotation.label}</text>
+            {annotation.kind === 'polyline'
+              ? <polyline points={screenPoints.map(point => point.x + ',' + point.y).join(' ')}
+                  fill="none" stroke={style.color} strokeWidth={style.width}
+                  strokeDasharray={dash} strokeLinecap="round" strokeLinejoin="round" />
+              : <line x1={first.x} y1={first.y} x2={last.x} y2={last.y}
+                  stroke={style.color} strokeWidth={style.width}
+                  strokeDasharray={dash} strokeLinecap="round" />}
+            <text x={middle.x} y={middle.y - 8} textAnchor="middle" className="annotation-label">{annotation.label}</text>
           </g>
         );
       })}
@@ -160,6 +174,9 @@ export default function App() {
   const [traverseResult, setTraverseResult] = useState(null);
   const [traverseError, setTraverseError] = useState('');
   const [annotations, setAnnotations] = useState([]);
+  const [drawingLayers, setDrawingLayers] = useState(() => normalizeDrawingLayers());
+  const [annotationLayerId, setAnnotationLayerId] = useState('roads');
+  const [polylineCoordinates, setPolylineCoordinates] = useState('500000,760250\n500010,760260\n500020,760250');
   const [planDetails, setPlanDetails] = useState({ propertyOwner: '', locality: '', lga: '', state: '', surveyorName: '', surveyorRegistration: '', planNumber: '', surveyDate: '' });
   const [pageSize, setPageSize] = useState('A4');
   const [planScale, setPlanScale] = useState('500');
@@ -261,17 +278,21 @@ export default function App() {
   const planModel = useMemo(() => {
     if (!summary) return null;
     try { return createSurveyPlanModel({
-      points, annotations, unit, pageSize, scale: planScale, crs, crsConfirmed, details: planDetails,
+      points, annotations, layers: drawingLayers, unit, pageSize, scale: planScale, crs, crsConfirmed, details: planDetails,
       templateId, planTitle, scaleFactorNote, includeCoordinateSchedule,
       placement: { xMm: planOffsetXmm, yMm: planOffsetYmm }
     }); }
     catch (error) { return { error: error.message }; }
-  }, [summary, points, annotations, unit, pageSize, planScale, crs, crsConfirmed, planDetails, templateId, planTitle, scaleFactorNote, includeCoordinateSchedule, planOffsetXmm, planOffsetYmm]);
+  }, [summary, points, annotations, drawingLayers, unit, pageSize, planScale, crs, crsConfirmed, planDetails, templateId, planTitle, scaleFactorNote, includeCoordinateSchedule, planOffsetXmm, planOffsetYmm]);
   const planSvgUrl = useMemo(() => planModel && !planModel.error
     ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(renderSurveyPlanSvg(planModel))
     : '', [planModel]);
   const annotationValidation = validateDrawingObjects(annotations);
   const validAnnotationCount = annotations.filter(item => validateDrawingObjects([item]).valid).length;
+  const visibleAnnotations = useMemo(() => getVisibleDrawingObjects(annotations, drawingLayers), [annotations, drawingLayers]);
+  const layerCounts = useMemo(() => Object.fromEntries(drawingLayers.map(layer => [
+    layer.id, annotations.filter(item => getAnnotationLayerId(item) === layer.id).length
+  ])), [annotations, drawingLayers]);
 
   const refreshSavedProjects = async () => {
     const projects = await listProjects();
@@ -290,7 +311,7 @@ export default function App() {
         crsConfirmed,
         points,
         annotations,
-        planDetails, pageSize, planScale, templateId, planTitle, scaleFactorNote, includeCoordinateSchedule, planOffsetXmm, planOffsetYmm
+        planDetails, pageSize, planScale, templateId, planTitle, scaleFactorNote, includeCoordinateSchedule, planOffsetXmm, planOffsetYmm, layers: drawingLayers
       });
       setActiveProjectId(record.id);
       setSelectedProjectId(record.id);
@@ -313,6 +334,7 @@ export default function App() {
       setCrsConfirmed(record.crsConfirmed);
       setPoints(record.points);
       setAnnotations(record.annotations ?? []);
+      setDrawingLayers(normalizeDrawingLayers(record.layers));
       setPlanDetails(record.planDetails ?? { propertyOwner: '', locality: '', lga: '', state: '', surveyorName: '', surveyorRegistration: '', planNumber: '', surveyDate: '' });
       setPageSize(record.pageSize ?? 'A4');
       setPlanScale(String(record.planScale ?? 500)); setTemplateId(record.templateId ?? 'standard'); setPlanTitle(record.planTitle ?? 'SURVEY PLAN'); setScaleFactorNote(record.scaleFactorNote ?? ''); setIncludeCoordinateSchedule(record.includeCoordinateSchedule !== false); setPlanOffsetXmm(String(record.planOffsetXmm ?? 0)); setPlanOffsetYmm(String(record.planOffsetYmm ?? 0));
@@ -348,7 +370,7 @@ export default function App() {
         crsConfirmed,
         points,
         annotations,
-        planDetails, pageSize, planScale, templateId, planTitle, scaleFactorNote, includeCoordinateSchedule, planOffsetXmm, planOffsetYmm
+        planDetails, pageSize, planScale, templateId, planTitle, scaleFactorNote, includeCoordinateSchedule, planOffsetXmm, planOffsetYmm, layers: drawingLayers
       });
       const blob = new Blob([json], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
@@ -377,6 +399,7 @@ export default function App() {
       setCrsConfirmed(saved.crsConfirmed);
       setPoints(saved.points);
       setAnnotations(saved.annotations);
+      setDrawingLayers(normalizeDrawingLayers(saved.layers));
       setPlanDetails(saved.planDetails ?? { propertyOwner: '', locality: '', lga: '', state: '', surveyorName: '', surveyorRegistration: '', planNumber: '', surveyDate: '' });
       setPageSize(saved.pageSize ?? 'A4');
       setPlanScale(String(saved.planScale ?? 500));
@@ -417,33 +440,68 @@ export default function App() {
   const addDrawingObject = event => {
     event.preventDefault();
     try {
-      const object = lineCategory === 'text-label'
-        ? createTextAnnotation({
-            label: lineLabel,
-            anchor: { easting: startEasting, northing: startNorthing }
-          })
-        : createLineAnnotation({
-            category: lineCategory,
-            label: lineLabel,
-            lineStyle,
-            start: { easting: startEasting, northing: startNorthing },
-            end: { easting: endEasting, northing: endNorthing }
-          });
+      const selectedLayer = drawingLayers.find(layer => layer.id === annotationLayerId);
+      if (!selectedLayer || selectedLayer.locked) throw new Error('The selected drawing layer is locked. Unlock it or select another layer.');
+      let object;
+      if (lineCategory === 'text-label') {
+        object = createTextAnnotation({
+          label: lineLabel, anchor: { easting: startEasting, northing: startNorthing },
+          layerId: annotationLayerId
+        });
+      } else if (lineCategory.startsWith('polyline-')) {
+        const category = lineCategory === 'polyline-road' ? 'road'
+          : lineCategory === 'polyline-boundary' ? 'adjoining-boundary' : 'reference-line';
+        object = createPolylineAnnotation({
+          category, label: lineLabel, lineStyle, layerId: annotationLayerId,
+          vertices: parseDrawingVertices(polylineCoordinates)
+        });
+      } else {
+        object = createLineAnnotation({
+          category: lineCategory, label: lineLabel, lineStyle, layerId: annotationLayerId,
+          start: { easting: startEasting, northing: startNorthing },
+          end: { easting: endEasting, northing: endNorthing }
+        });
+      }
       setAnnotations(current => [...current, object]);
       setAnnotationErrors([]);
-      setMessage('Drawing annotation added in project coordinates.');
+      setMessage('Drawing object added to ' + selectedLayer.name + '.');
     } catch (error) {
       setAnnotationErrors([error.message]);
     }
   };
 
   const updateAnnotation = (id, field, value) => {
-    setAnnotations(current => current.map(item => {
-      if (item.id !== id) return item;
-      if (field === 'label') return { ...item, label: value };
-      const [part, coordinate] = field.split('.');
-      return { ...item, [part]: { ...item[part], [coordinate]: value } };
-    }));
+    const existing = annotations.find(item => item.id === id);
+    if (existing && isDrawingObjectLocked(existing, drawingLayers)) {
+      setAnnotationErrors(['This object belongs to a locked layer. Unlock the layer before editing it.']);
+      return;
+    }
+    try {
+      const parsedVertices = field === 'vertices' ? parseDrawingVertices(value) : null;
+      setAnnotations(current => current.map(item => {
+        if (item.id !== id) return item;
+        if (field === 'label') return { ...item, label: value };
+        if (field === 'vertices') return { ...item, vertices: parsedVertices };
+        const [part, coordinate] = field.split('.');
+        return { ...item, [part]: { ...item[part], [coordinate]: value === '' ? '' : Number(value) } };
+      }));
+      setAnnotationErrors([]);
+    } catch (error) {
+      setAnnotationErrors([error.message]);
+    }
+  };
+
+  const removeAnnotation = id => {
+    const existing = annotations.find(item => item.id === id);
+    if (existing && isDrawingObjectLocked(existing, drawingLayers)) {
+      setAnnotationErrors(['This object belongs to a locked layer. Unlock the layer before deleting it.']);
+      return;
+    }
+    setAnnotations(current => current.filter(item => item.id !== id));
+  };
+
+  const toggleDrawingLayer = (id, field, value) => {
+    setDrawingLayers(current => current.map(layer => layer.id === id ? { ...layer, [field]: value } : layer));
   };
 
   const summaryTitle = activeTab === 'traverse' ? 'Traverse computation'
@@ -521,7 +579,7 @@ export default function App() {
             <section className="workspace-grid">
               <div className="panel drawing-panel">
                 <div className="panel-heading"><div><strong>Parcel drawing</strong><small>Coordinate-space preview · equal axis scale</small></div><span className="live-pill">● Live calculation</span></div>
-                <div className="plot-wrap"><Plot points={points} result={summary} annotations={annotations} /></div>
+                <div className="plot-wrap"><Plot points={points} result={summary} annotations={visibleAnnotations} /></div>
                 <div className="plot-footer"><span>North arrow indicates grid north only</span><span>{annotations.length} drawing annotations</span></div>
               </div>
               <div className="panel input-panel">
@@ -562,10 +620,20 @@ export default function App() {
 
         {activeTab === 'drawing' && (
           <>
+            <section className="panel drawing-layers-panel">
+              <div className="panel-heading"><div><strong>Drawing layers</strong><small>Hide features or lock a layer to protect its objects from editing</small></div><span className="live-pill">{visibleAnnotations.length} visible</span></div>
+              <div className="drawing-layer-list">{drawingLayers.map(layer => (
+                <div className="drawing-layer-row" key={layer.id}>
+                  <strong>{layer.name}</strong><small>{layerCounts[layer.id] ?? 0} objects</small>
+                  <label><input type="checkbox" checked={layer.visible} onChange={event => toggleDrawingLayer(layer.id, 'visible', event.target.checked)} /> Visible</label>
+                  <label><input type="checkbox" checked={layer.locked} onChange={event => toggleDrawingLayer(layer.id, 'locked', event.target.checked)} /> Locked</label>
+                </div>
+              ))}</div>
+            </section>
             <section className="workspace-grid drawing-editor-grid">
               <div className="panel drawing-panel">
                 <div className="panel-heading"><div><strong>Coordinate-anchored drawing</strong><small>Roads and reference features use the same project coordinate space</small></div><span className="live-pill">{validAnnotationCount} valid objects</span></div>
-                <div className="plot-wrap"><Plot points={points} result={summary} annotations={annotations} /></div>
+                <div className="plot-wrap"><Plot points={points} result={summary} annotations={visibleAnnotations} /></div>
                 <div className="plot-footer"><span>Linework is illustrative/contextual unless independently surveyed</span><span>Zoom-to-fit includes annotations</span></div>
               </div>
               <div className="panel annotation-form-panel">
@@ -573,10 +641,13 @@ export default function App() {
                 <form className="annotation-form" onSubmit={addDrawingObject}>
                   <label>Object type
                     <select value={lineCategory} onChange={event => setLineCategory(event.target.value)}>
-                      <option value="road">Existing road</option>
-                      <option value="proposed-road">Proposed road</option>
-                      <option value="adjoining-boundary">Adjoining boundary</option>
+                      <option value="road">Existing road · line</option>
+                      <option value="polyline-road">Existing road · polyline</option>
+                      <option value="proposed-road">Proposed road · line</option>
+                      <option value="adjoining-boundary">Adjoining boundary · line</option>
+                      <option value="polyline-boundary">Adjoining boundary · polyline</option>
                       <option value="reference-line">Reference line</option>
+                      <option value="polyline-reference">Reference path · polyline</option>
                       <option value="custom-line">Custom line</option>
                       <option value="text-label">Text label / note</option>
                     </select>
@@ -584,20 +655,26 @@ export default function App() {
                   <label>Label / annotation text
                     <input value={lineLabel} onChange={event => setLineLabel(event.target.value)} placeholder="e.g. EXISTING ROAD" required />
                   </label>
-                  <div className="annotation-coordinates">
+                  {lineCategory.startsWith('polyline-') ? (
+                    <label>Polyline vertices · Easting, Northing (one pair per line)
+                      <textarea rows="5" value={polylineCoordinates} onChange={event => setPolylineCoordinates(event.target.value)} placeholder={'500000,760250\\n500010,760260\\n500020,760250'} required />
+                    </label>
+                  ) : <div className="annotation-coordinates">
                     <label>{lineCategory === 'text-label' ? 'Label Easting' : 'Start Easting'}<input type="number" value={startEasting} onChange={event => setStartEasting(event.target.value)} required /></label>
                     <label>{lineCategory === 'text-label' ? 'Label Northing' : 'Start Northing'}<input type="number" value={startNorthing} onChange={event => setStartNorthing(event.target.value)} required /></label>
                     {lineCategory !== 'text-label' && <>
                       <label>End Easting<input type="number" value={endEasting} onChange={event => setEndEasting(event.target.value)} required /></label>
                       <label>End Northing<input type="number" value={endNorthing} onChange={event => setEndNorthing(event.target.value)} required /></label>
                     </>}
-                  </div>
+                  </div>}
                   {lineCategory !== 'text-label' && <label>Line style
                     <select value={lineStyle} onChange={event => setLineStyle(event.target.value)}>
                       <option value="solid">Solid</option><option value="dashed">Dashed</option><option value="dotted">Dotted</option>
                     </select>
                   </label>}
-                  <button className="button primary" type="submit">Add to drawing</button>
+                  <label>Drawing layer<select value={annotationLayerId} onChange={event => setAnnotationLayerId(event.target.value)}>{drawingLayers.map(layer => <option key={layer.id} value={layer.id} disabled={layer.locked}>{layer.name}{layer.locked ? ' · locked' : ''}</option>)}</select></label>
+                  <button className="button primary" type="submit" disabled={drawingLayers.find(layer => layer.id === annotationLayerId)?.locked}>Add to drawing</button>
+                  {drawingLayers.find(layer => layer.id === annotationLayerId)?.locked && <small className="subtle-text">Selected layer is locked. Unlock it or choose another layer.</small>}
                   {annotationErrors.map((error, index) => <p className="error-text" key={index}>{error}</p>)}
                 </form>
               </div>
@@ -607,17 +684,28 @@ export default function App() {
               {annotations.length === 0 ? <p className="subtle-text">No drawing annotations yet. Add a road, adjoining boundary, reference line or text label above.</p> :
                 <div className="report-table-wrap"><table className="report-table annotation-table">
                   <thead><tr><th>Type</th><th>Label</th><th>Start / label E</th><th>Start / label N</th><th>End E</th><th>End N</th><th></th></tr></thead>
-                  <tbody>{annotations.map(annotation => <tr key={annotation.id}>
-                    <td>{annotation.kind === 'label' ? 'Text label' : annotation.category}</td>
-                    <td><input aria-label="Edit annotation label" value={annotation.label} onChange={event => updateAnnotation(annotation.id, 'label', event.target.value)} /></td>
-                    <td><input aria-label="Edit annotation start Easting" type="number" value={annotation.kind === 'label' ? annotation.anchor.easting : annotation.start.easting} onChange={event => updateAnnotation(annotation.id, annotation.kind === 'label' ? 'anchor.easting' : 'start.easting', event.target.value)} /></td>
-                    <td><input aria-label="Edit annotation start Northing" type="number" value={annotation.kind === 'label' ? annotation.anchor.northing : annotation.start.northing} onChange={event => updateAnnotation(annotation.id, annotation.kind === 'label' ? 'anchor.northing' : 'start.northing', event.target.value)} /></td>
-                    {annotation.kind === 'line' ? <>
-                      <td><input aria-label="Edit annotation end Easting" type="number" value={annotation.end.easting} onChange={event => updateAnnotation(annotation.id, 'end.easting', event.target.value)} /></td>
-                      <td><input aria-label="Edit annotation end Northing" type="number" value={annotation.end.northing} onChange={event => updateAnnotation(annotation.id, 'end.northing', event.target.value)} /></td>
-                    </> : <><td>—</td><td>—</td></>}
-                    <td><button className="icon-button" aria-label={'Delete annotation ' + annotation.label} onClick={() => setAnnotations(current => current.filter(item => item.id !== annotation.id))}>×</button></td>
-                  </tr>)}</tbody>
+                  <tbody>{annotations.map(annotation => {
+                    const locked = isDrawingObjectLocked(annotation, drawingLayers);
+                    const first = annotation.kind === 'label' ? annotation.anchor
+                      : annotation.kind === 'polyline' ? annotation.vertices[0] : annotation.start;
+                    const last = annotation.kind === 'polyline' ? annotation.vertices[annotation.vertices.length - 1] : annotation.end;
+                    return <Fragment key={annotation.id}>
+                      <tr>
+                        <td>{annotation.kind === 'label' ? 'Text label' : annotation.kind === 'polyline' ? annotation.category + ' · path' : annotation.category}</td>
+                        <td><input disabled={locked} aria-label="Edit annotation label" value={annotation.label} onChange={event => updateAnnotation(annotation.id, 'label', event.target.value)} /></td>
+                        <td>{annotation.kind === 'polyline' ? finiteCoord(first.easting) : <input disabled={locked} aria-label="Edit annotation start Easting" type="number" value={first.easting} onChange={event => updateAnnotation(annotation.id, annotation.kind === 'label' ? 'anchor.easting' : 'start.easting', event.target.value)} />}</td>
+                        <td>{annotation.kind === 'polyline' ? finiteCoord(first.northing) : <input disabled={locked} aria-label="Edit annotation start Northing" type="number" value={first.northing} onChange={event => updateAnnotation(annotation.id, annotation.kind === 'label' ? 'anchor.northing' : 'start.northing', event.target.value)} />}</td>
+                        <td>{annotation.kind === 'line' && last ? <input disabled={locked} aria-label="Edit annotation end Easting" type="number" value={last.easting} onChange={event => updateAnnotation(annotation.id, 'end.easting', event.target.value)} /> : last ? finiteCoord(last.easting) : '—'}</td>
+                        <td>{annotation.kind === 'line' && last ? <input disabled={locked} aria-label="Edit annotation end Northing" type="number" value={last.northing} onChange={event => updateAnnotation(annotation.id, 'end.northing', event.target.value)} /> : last ? finiteCoord(last.northing) : '—'}</td>
+                        <td>{locked ? <span title="Layer locked">🔒</span> : <button className="icon-button" aria-label={'Delete annotation ' + annotation.label} onClick={() => removeAnnotation(annotation.id)}>×</button>}</td>
+                      </tr>
+                      {annotation.kind === 'polyline' && <tr className="polyline-edit-row">
+                        <td colSpan="7"><label>Polyline vertices · one Easting,Northing pair per line
+                          <textarea disabled={locked} rows="3" defaultValue={annotation.vertices.map(point => point.easting + ',' + point.northing).join('\n')} onBlur={event => updateAnnotation(annotation.id, 'vertices', event.target.value)} />
+                        </label></td>
+                      </tr>}
+                    </Fragment>;
+                  })}</tbody>
                 </table></div>}
               {annotationValidation.errors.map((error, index) => <p className="error-text" key={index}>{error}</p>)}
             </section>
@@ -699,7 +787,7 @@ export default function App() {
               <div className="saved-project-list">{savedProjects.map(project => <div className="saved-project-row" key={project.id}>
                 <div><strong>{project.name}</strong><small>{project.pointCount} coordinate points · Updated {new Date(project.updatedAt).toLocaleString()}</small></div>
                 <div className="saved-project-actions">
-                  <button className="button secondary" onClick={() => { setSelectedProjectId(project.id); getProject(project.id).then(record => { setActiveProjectId(record.id); setProjectName(record.name); setUnit(record.unit); setCrs(record.crs); setCrsConfirmed(record.crsConfirmed); setPoints(record.points); setAnnotations(record.annotations ?? []); setPlanDetails(record.planDetails ?? { propertyOwner: '', locality: '', lga: '', state: '', surveyorName: '', surveyorRegistration: '', planNumber: '', surveyDate: '' }); setPageSize(record.pageSize ?? 'A4'); setPlanScale(String(record.planScale ?? 500)); setTemplateId(record.templateId ?? 'standard'); setPlanTitle(record.planTitle ?? 'SURVEY PLAN'); setScaleFactorNote(record.scaleFactorNote ?? ''); setIncludeCoordinateSchedule(record.includeCoordinateSchedule !== false); setPlanOffsetXmm(String(record.planOffsetXmm ?? 0)); setPlanOffsetYmm(String(record.planOffsetYmm ?? 0)); setMessage('Opened local project: ' + record.name + '.'); }).catch(error => setMessage(error.message)); }}>Open</button>
+                  <button className="button secondary" onClick={() => { setSelectedProjectId(project.id); getProject(project.id).then(record => { setActiveProjectId(record.id); setProjectName(record.name); setUnit(record.unit); setCrs(record.crs); setCrsConfirmed(record.crsConfirmed); setPoints(record.points); setAnnotations(record.annotations ?? []); setDrawingLayers(normalizeDrawingLayers(record.layers)); setPlanDetails(record.planDetails ?? { propertyOwner: '', locality: '', lga: '', state: '', surveyorName: '', surveyorRegistration: '', planNumber: '', surveyDate: '' }); setPageSize(record.pageSize ?? 'A4'); setPlanScale(String(record.planScale ?? 500)); setTemplateId(record.templateId ?? 'standard'); setPlanTitle(record.planTitle ?? 'SURVEY PLAN'); setScaleFactorNote(record.scaleFactorNote ?? ''); setIncludeCoordinateSchedule(record.includeCoordinateSchedule !== false); setPlanOffsetXmm(String(record.planOffsetXmm ?? 0)); setPlanOffsetYmm(String(record.planOffsetYmm ?? 0)); setMessage('Opened local project: ' + record.name + '.'); }).catch(error => setMessage(error.message)); }}>Open</button>
                   <button className="button danger" onClick={async () => { if (!window.confirm('Delete ' + project.name + ' from this browser?')) return; await deleteProject(project.id); if (activeProjectId === project.id) setActiveProjectId(null); setSavedProjects(await listProjects()); setMessage('Project deleted.'); }}>Delete</button>
                 </div>
               </div>)}</div>}

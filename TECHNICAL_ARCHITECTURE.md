@@ -244,12 +244,12 @@ Before wiring resources, inspect the active Cloudflare account and select/create
 ## 11. Quality gates
 
 - Syntax/build validation through the Vite production build.
-- Node.js unit tests for numeric algorithms, unit handling and survey-plan layout.
+- Node.js unit tests for numeric algorithms, unit handling, survey-plan layout and app-contract wiring.
 - Golden tests for area, distance and bearing.
 - Property/invariant tests where useful.
 - Independent benchmark fixtures reviewed by a licensed surveyor.
 - PDF tests for page dimensions and physical scale.
-- Browser tests for import, plotting, annotation, persistence, restore and export.
+- Browser tests for import, plotting, annotation, persistence, restore and export (still outstanding; static app-contract tests do not replace browser testing).
 - Worker API tests for authentication, authorization, input validation and private file access.
 - Desktop, tablet and mobile viewport checks.
 - Verify the Git repository contains no nested directories or files before major releases.
