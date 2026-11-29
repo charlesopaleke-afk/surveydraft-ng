@@ -17,7 +17,7 @@ The goal is to reduce repetitive drafting work: import coordinates, validate the
 - Development roadmap: `ROADMAP.md`
 - Product decisions: `DECISIONS.md`
 - Geometry and traverse computation modules: implemented in `geometry.mjs` and `traverse.mjs`
-- Automated numeric tests: defined in `computation.test.mjs`; execution is still to be confirmed in a Node.js environment
+- Automated numeric tests: 17 tests pass in a local Node.js check; independent survey benchmark review remains outstanding
 - PWA user interface: initial coordinate-entry and plotting workspace implemented
 - True-scale survey-plan PDF export: not yet implemented; current print action is a preview only
 - Cloudflare resources: planned, not yet provisioned or connected
