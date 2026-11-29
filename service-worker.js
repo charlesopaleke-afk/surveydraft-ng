@@ -1,4 +1,4 @@
-const CACHE_NAME = 'surveydraft-ng-v1';
+const CACHE_NAME = 'surveydraft-ng-v2';
 const APP_SHELL = [
   './',
   './index.html',
@@ -6,10 +6,31 @@ const APP_SHELL = [
   './app-icon.svg'
 ];
 
+async function precacheApplicationShell() {
+  const cache = await caches.open(CACHE_NAME);
+  await cache.addAll(APP_SHELL);
+
+  // Vite-generated entry files are hashed. Discover them from the built
+  // index.html so the first offline launch has its JS/CSS assets available.
+  const response = await fetch('./index.html', { cache: 'reload' });
+  if (!response.ok) return;
+  const html = await response.text();
+  const assetReferences = [...html.matchAll(/(?:src|href)=["']([^"']+\\.(?:js|css))(?:\\?[^"']*)?["']/gi)]
+    .map(match => new URL(match[1], self.registration.scope))
+    .filter(url => url.origin === self.location.origin);
+
+  await Promise.all(assetReferences.map(async url => {
+    try {
+      const assetResponse = await fetch(url.toString());
+      if (assetResponse.ok) await cache.put(url.toString(), assetResponse);
+    } catch (error) {
+      console.warn('Could not precache asset:', url.pathname, error);
+    }
+  }));
+}
+
 self.addEventListener('install', event => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then(cache => cache.addAll(APP_SHELL))
-  );
+  event.waitUntil(precacheApplicationShell());
   self.skipWaiting();
 });
 
@@ -24,7 +45,12 @@ self.addEventListener('activate', event => {
 
 self.addEventListener('fetch', event => {
   const request = event.request;
-  if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
+  if (request.method !== 'GET') return;
+
+  const requestUrl = new URL(request.url);
+  if (requestUrl.origin !== self.location.origin) return;
+  // Private project/API responses must not enter the public app-shell cache.
+  if (requestUrl.pathname.includes('/api/')) return;
 
   event.respondWith(
     fetch(request).then(response => {

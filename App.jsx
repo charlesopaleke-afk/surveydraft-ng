@@ -199,7 +199,7 @@ export default function App() {
         <button className={'nav-item ' + (activeTab === 'traverse' ? 'active' : '')} onClick={() => setActiveTab('traverse')}>∠ <span>Traverse computation</span></button>
         <button className={'nav-item ' + (activeTab === 'details' ? 'active' : '')} onClick={() => setActiveTab('details')}>▤ <span>Segment report</span></button>
         <div className="sidebar-bottom">
-          <div className="local-status"><span className="status-dot" /> Local drafting mode <small>Cloud sync not enabled</small></div>
+          <div className="local-status"><span className="status-dot" /> Browser draft session <small>Cloud sync not enabled</small></div>
           <div className="sidebar-foot">SurveyDraft NG · Development build</div>
         </div>
       </aside>
