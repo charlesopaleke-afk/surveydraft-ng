@@ -291,7 +291,7 @@ test('project snapshot preserves raw points and drawing annotations', () => {
   });
   assert.equal(record.points[0].easting, 100);
   assert.equal(record.annotations[0].start.easting, 90);
-  assert.equal(record.schemaVersion, 2);
+  assert.equal(record.schemaVersion, 3);
 });
 
 test('project backup exports and imports a versioned JSON record', () => {
