@@ -561,6 +561,22 @@ export default function App() {
     return projects;
   };
 
+  useEffect(() => {
+    let cancelled = false;
+    listProjects()
+      .then(projects => {
+        if (cancelled) return;
+        setSavedProjects(projects);
+        setStorageAvailable(true);
+      })
+      .catch(error => {
+        if (cancelled) return;
+        setStorageAvailable(false);
+        setMessage('Could not load saved projects: ' + error.message);
+      });
+    return () => { cancelled = true; };
+  }, []);
+
   const saveCurrentProject = async () => {
     try {
       const record = await saveProject({

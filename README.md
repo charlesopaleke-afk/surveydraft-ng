@@ -17,8 +17,8 @@ The goal is to reduce repetitive drafting work: import coordinates, validate the
 - Development roadmap: `ROADMAP.md`
 - Product decisions: `DECISIONS.md`
 - Geometry and traverse computation modules: implemented in `geometry.mjs` and `traverse.mjs`
-- Automated checks: 50 computation/drawing tests in `computation.test.mjs` and 29 React app-contract tests in `app-contract.test.mjs` (79 total). Run `npm test`; independent survey benchmark review remains outstanding.
-- PWA user interface: initial coordinate-entry and plotting workspace implemented; Vite now copies the root service worker, manifest and app icon to stable URLs in the production build output
+- Automated checks: 50 computation/drawing tests in `computation.test.mjs` and 30 React app-contract tests in `app-contract.test.mjs` (80 total). Run `npm test`; independent survey benchmark review remains outstanding.
+- PWA user interface: initial coordinate-entry and plotting workspace implemented; Vite copies the root service worker, manifest and app icon to stable URLs in production output. Saved projects reload into the list at startup; saved project edits auto-save after an 800 ms idle debounce.
 - A4/A3 landscape sheet preview and vector PDF renderer implemented; independent physical-scale validation and licensed-surveyor template review remain outstanding
 - Cloudflare QA: an isolated GitHub-linked Pages preview is deployed for testing; production deployments are disabled. The planned Workers, D1 and R2 resources are not yet provisioned.
 - Regulatory and template validation: requires review by practising licensed surveyors and relevant authorities
