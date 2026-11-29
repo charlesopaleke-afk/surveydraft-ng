@@ -45,7 +45,21 @@
 
 **Exit:** PDF passes page-size and physical-scale validation.
 
-## Milestone 5 — Controlled pilot
+## Milestone 5 — Cloudflare hosting and cloud persistence
+- Prepare the flat-root React/Vite PWA for Cloudflare Workers + Workers Static Assets.
+- Connect the GitHub repository through Workers Builds.
+- Configure a production Worker and an isolated preview workflow.
+- Create and bind a D1 database for structured cloud project records.
+- Create and bind a private R2 bucket for PDF exports and project backups.
+- Keep IndexedDB local/offline workflows functional if network services are unavailable.
+- Add Worker-side authentication/authorization before enabling cloud project access.
+- Add Turnstile only to public endpoints that require bot-abuse protection.
+- Verify private data and PDF objects cannot be fetched without authorization.
+- Keep all tracked files at repository root; generated build output is ignored and uncommitted.
+
+**Exit:** GitHub pushes deploy successfully to Workers, cloud data and files are private and access-controlled, and offline project editing still works.
+
+## Milestone 6 — Controlled pilot
 - User testing with technicians and licensed surveyors.
 - Compare outputs with independently drafted reference plans.
 - Record defects and usability findings.
@@ -53,7 +67,7 @@
 
 **Exit:** Professional reviewers approve the pilot for controlled drafting use.
 
-## Milestone 6 — Advanced computations
+## Milestone 7 — Advanced computations
 - Traverse input workflow.
 - Angular/linear closure reporting.
 - Bowditch and Transit adjustments.
@@ -62,7 +76,7 @@
 
 **Exit:** Advanced methods pass independent tests and professional review.
 
-## Milestone 7 — Commercial product
+## Milestone 8 — Commercial product
 - Authentication and cloud synchronization.
 - Firm accounts and roles.
 - Collaboration and review workflow.
