@@ -39,13 +39,14 @@
 - Layer visibility, edit locks and annotation reassignment are implemented and persisted.
 - Road, adjoining-boundary and reference polylines support ordered coordinate input and vertex-list editing.
 - Direct feature-edit mode selects contextual features and exposes draggable endpoints, polyline vertices and text anchors.
+- Drawing-object changes support 50-step undo/redo; pointer drags and focused field edits are recorded as single actions. Ctrl/Cmd+Z undoes and Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y redoes while the drawing workspace is active.
 - Arrow-key nudges move the selected feature handle by one screen pixel at the current view scale.
 - Pointer coordinates are transformed back into project coordinate space. Zero-length line segments and duplicate adjacent polyline vertices are rejected.
 - Parcel field coordinates are not directly draggable from the contextual drawing editor; raw survey coordinates remain separate from illustrative annotations.
 - Screen-only zoom in/out, fit-to-view and pointer-drag panning are implemented; project coordinates and PDF page scale are unchanged.
-- Nineteen app-contract tests cover layer/polyline editing, coordinate conversion, edit-mode isolation, project persistence, PDF export and viewport wiring.
+- Twenty-four app-contract tests cover layer/polyline editing, coordinate conversion, edit-mode isolation, project persistence, PDF export and viewport wiring.
 
-**Exit:** User can create and directly edit contextual linework independently from surveyed parcel coordinates. Browser-level pointer interactions, touch behaviour, persistence and printed PDF validation remain required. The combined Node.js suite defines 68 computation and app-contract tests.
+**Exit:** User can create and directly edit contextual linework independently from surveyed parcel coordinates. Browser-level pointer interactions, touch behaviour, persistence and printed PDF validation remain required. The combined Node.js suite defines 73 computation and app-contract tests.
 
 ## Milestone 4 — Layout and vector PDF [PARTIALLY IMPLEMENTED]
 - A4/A3 landscape page model with a double-line border is implemented.

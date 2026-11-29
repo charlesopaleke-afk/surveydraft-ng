@@ -62,7 +62,7 @@ function escapeText(value) {
   }[character]));
 }
 
-function Plot({ points, result, annotations = [], layers = [], editable = false, onAnnotationMove }) {
+function Plot({ points, result, annotations = [], layers = [], editable = false, onAnnotationMove, onAnnotationEditStart, onAnnotationEditEnd }) {
   const width = 760;
   const height = 510;
   const pad = 78;
@@ -167,6 +167,7 @@ function Plot({ points, result, annotations = [], layers = [], editable = false,
     if (!editable || isDrawingObjectLocked(annotation, layers)) return;
     event.preventDefault();
     event.stopPropagation();
+    onAnnotationEditStart?.();
     setSelectedAnnotationId(annotation.id);
     const svg = svgRef.current;
     svg?.setPointerCapture?.(event.pointerId);
@@ -183,6 +184,7 @@ function Plot({ points, result, annotations = [], layers = [], editable = false,
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
     dragRef.current = null;
+    if (drag.type === 'vertex') onAnnotationEditEnd?.();
     try {
       if (svgRef.current?.hasPointerCapture?.(event.pointerId)) {
         svgRef.current.releasePointerCapture(event.pointerId);
@@ -341,6 +343,10 @@ export default function App() {
   const [traverseResult, setTraverseResult] = useState(null);
   const [traverseError, setTraverseError] = useState('');
   const [annotations, setAnnotations] = useState([]);
+  const [annotationHistory, setAnnotationHistory] = useState({ canUndo: false, canRedo: false });
+  const annotationHistoryRef = useRef({ past: [], future: [] });
+  const annotationsRef = useRef(annotations);
+  const annotationGestureRef = useRef(null);
   const [drawingLayers, setDrawingLayers] = useState(() => normalizeDrawingLayers());
   const [annotationLayerId, setAnnotationLayerId] = useState('roads');
   const [newLayerName, setNewLayerName] = useState('');
@@ -370,6 +376,86 @@ export default function App() {
   const [storageAvailable, setStorageAvailable] = useState(true);
   const fileInput = useRef(null);
   const backupInput = useRef(null);
+
+  const syncAnnotationHistory = () => {
+    const { past, future } = annotationHistoryRef.current;
+    setAnnotationHistory({ canUndo: past.length > 0, canRedo: future.length > 0 });
+  };
+
+  const rememberAnnotationSnapshot = snapshot => {
+    const { past } = annotationHistoryRef.current;
+    annotationHistoryRef.current = { past: [...past, snapshot].slice(-50), future: [] };
+    syncAnnotationHistory();
+  };
+
+  const replaceAnnotationState = next => {
+    const safeNext = Array.isArray(next) ? next : [];
+    annotationsRef.current = safeNext;
+    annotationGestureRef.current = null;
+    annotationHistoryRef.current = { past: [], future: [] };
+    setAnnotations(safeNext);
+    setAnnotationHistory({ canUndo: false, canRedo: false });
+  };
+
+  const setAnnotationsWithHistory = (updater, { recordHistory = true } = {}) => {
+    const current = annotationsRef.current;
+    const next = typeof updater === 'function' ? updater(current) : updater;
+    if (next === current) return;
+    if (recordHistory && annotationGestureRef.current === null) rememberAnnotationSnapshot(current);
+    annotationsRef.current = next;
+    setAnnotations(next);
+  };
+
+  const beginAnnotationEdit = () => {
+    if (annotationGestureRef.current === null) annotationGestureRef.current = annotationsRef.current;
+  };
+
+  const endAnnotationEdit = () => {
+    const before = annotationGestureRef.current;
+    annotationGestureRef.current = null;
+    if (before && before !== annotationsRef.current) rememberAnnotationSnapshot(before);
+  };
+
+  const undoAnnotationEdit = () => {
+    if (annotationGestureRef.current) endAnnotationEdit();
+    const { past, future } = annotationHistoryRef.current;
+    if (!past.length) return;
+    const previous = past[past.length - 1];
+    annotationHistoryRef.current = { past: past.slice(0, -1), future: [annotationsRef.current, ...future].slice(0, 50) };
+    annotationsRef.current = previous;
+    setAnnotations(previous);
+    syncAnnotationHistory();
+  };
+
+  const redoAnnotationEdit = () => {
+    if (annotationGestureRef.current) endAnnotationEdit();
+    const { past, future } = annotationHistoryRef.current;
+    if (!future.length) return;
+    const next = future[0];
+    annotationHistoryRef.current = { past: [...past, annotationsRef.current].slice(-50), future: future.slice(1) };
+    annotationsRef.current = next;
+    setAnnotations(next);
+    syncAnnotationHistory();
+  };
+
+  useEffect(() => {
+    const handleDrawingHistoryShortcut = event => {
+      if (activeTab !== 'drawing' || !(event.metaKey || event.ctrlKey) || event.altKey) return;
+      const target = event.target;
+      if (target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return;
+      const key = event.key.toLowerCase();
+      if (key === 'z') {
+        event.preventDefault();
+        if (event.shiftKey) redoAnnotationEdit();
+        else undoAnnotationEdit();
+      } else if (key === 'y' && !event.shiftKey) {
+        event.preventDefault();
+        redoAnnotationEdit();
+      }
+    };
+    window.addEventListener('keydown', handleDrawingHistoryShortcut);
+    return () => window.removeEventListener('keydown', handleDrawingHistoryShortcut);
+  }, [activeTab]);
 
   const validation = useMemo(() => validateCoordinatePoints(points), [points]);
   const polygonResult = useMemo(() => {
@@ -503,7 +589,7 @@ export default function App() {
       setCrs(record.crs);
       setCrsConfirmed(record.crsConfirmed);
       setPoints(record.points);
-      setAnnotations(record.annotations ?? []);
+      replaceAnnotationState(record.annotations ?? []);
       setDrawingLayers(normalizeDrawingLayers(record.layers));
       setPlanDetails(record.planDetails ?? { propertyOwner: '', locality: '', lga: '', state: '', surveyorName: '', surveyorRegistration: '', planNumber: '', surveyDate: '' });
       setPageSize(record.pageSize ?? 'A4');
@@ -568,7 +654,7 @@ export default function App() {
       setCrs(saved.crs);
       setCrsConfirmed(saved.crsConfirmed);
       setPoints(saved.points);
-      setAnnotations(saved.annotations);
+      replaceAnnotationState(saved.annotations);
       setDrawingLayers(normalizeDrawingLayers(saved.layers));
       setPlanDetails(saved.planDetails ?? { propertyOwner: '', locality: '', lga: '', state: '', surveyorName: '', surveyorRegistration: '', planNumber: '', surveyDate: '' });
       setPageSize(saved.pageSize ?? 'A4');
@@ -632,7 +718,7 @@ export default function App() {
           end: { easting: endEasting, northing: endNorthing }
         });
       }
-      setAnnotations(current => [...current, object]);
+      setAnnotationsWithHistory(current => [...current, object]);
       setAnnotationErrors([]);
       setMessage('Drawing object added to ' + selectedLayer.name + '.');
     } catch (error) {
@@ -641,7 +727,7 @@ export default function App() {
   };
 
   const updateAnnotation = (id, field, value) => {
-    const existing = annotations.find(item => item.id === id);
+    const existing = annotationsRef.current.find(item => item.id === id);
     if (existing && isDrawingObjectLocked(existing, drawingLayers)) {
       setAnnotationErrors(['This object belongs to a locked layer. Unlock the layer before editing it.']);
       return;
@@ -652,7 +738,7 @@ export default function App() {
         const targetLayer = drawingLayers.find(layer => layer.id === value);
         if (!targetLayer || targetLayer.locked) throw new Error('Choose an existing unlocked layer.');
       }
-      setAnnotations(current => current.map(item => {
+      setAnnotationsWithHistory(current => current.map(item => {
         if (item.id !== id) return item;
         if (field === 'label') return { ...item, label: value };
         if (field === 'layerId') return { ...item, layerId: value };
@@ -667,20 +753,24 @@ export default function App() {
   };
 
   const removeAnnotation = id => {
-    const existing = annotations.find(item => item.id === id);
+    const existing = annotationsRef.current.find(item => item.id === id);
     if (existing && isDrawingObjectLocked(existing, drawingLayers)) {
       setAnnotationErrors(['This object belongs to a locked layer. Unlock the layer before deleting it.']);
       return;
     }
-    setAnnotations(current => current.filter(item => item.id !== id));
+    setAnnotationsWithHistory(current => current.filter(item => item.id !== id));
   };
 
   const moveAnnotationVertex = (id, vertexIndex, coordinate) => {
-    const existing = annotations.find(item => item.id === id);
+    const existing = annotationsRef.current.find(item => item.id === id);
     if (!existing || isDrawingObjectLocked(existing, drawingLayers)) return;
     const easting = Number(coordinate?.easting);
     const northing = Number(coordinate?.northing);
     if (!Number.isFinite(easting) || !Number.isFinite(northing)) return;
+    const activePoint = existing.kind === 'label' ? existing.anchor
+      : existing.kind === 'line' ? (vertexIndex === 0 ? existing.start : existing.end)
+      : existing.kind === 'polyline' ? existing.vertices[vertexIndex] : null;
+    if (activePoint && easting === Number(activePoint.easting) && northing === Number(activePoint.northing)) return;
     if (existing.kind === 'line') {
       if (![0, 1].includes(vertexIndex)) return;
       const other = vertexIndex === 0 ? existing.end : existing.start;
@@ -695,7 +785,7 @@ export default function App() {
       );
       if (duplicatesAdjacent) return;
     }
-    setAnnotations(current => current.map(item => {
+    setAnnotationsWithHistory(current => current.map(item => {
       if (item.id !== id) return item;
       if (item.kind === 'label') return { ...item, anchor: { easting, northing } };
       if (item.kind === 'line') {
@@ -711,7 +801,7 @@ export default function App() {
         };
       }
       return item;
-    }));
+    }), { recordHistory: false });
   };
 
   const toggleDrawingLayer = (id, field, value) => {
@@ -807,6 +897,10 @@ export default function App() {
             <h1>{summaryTitle}</h1>
           </div>
           <div className="top-actions">
+            {activeTab === 'drawing' && <>
+              <button type="button" className="button secondary" aria-label="Undo drawing edit" title="Undo last drawing change (Ctrl/Cmd+Z)" onClick={undoAnnotationEdit} disabled={!annotationHistory.canUndo}>Undo</button>
+              <button type="button" className="button secondary" aria-label="Redo drawing edit" title="Redo drawing change (Ctrl/Cmd+Shift+Z)" onClick={redoAnnotationEdit} disabled={!annotationHistory.canRedo}>Redo</button>
+            </>}
             <button className="button secondary" onClick={saveCurrentProject} disabled={!storageAvailable}>Save locally</button>
             <button className="button secondary" onClick={() => backupInput.current?.click()}>Restore backup</button>
             <input ref={backupInput} type="file" accept=".json,.surveydraft.json" hidden onChange={restoreProjectBackup} />
@@ -915,8 +1009,8 @@ export default function App() {
             <section className="workspace-grid drawing-editor-grid">
               <div className="panel drawing-panel">
                 <div className="panel-heading"><div><strong>Coordinate-anchored drawing</strong><small>Contextual geometry is editable independently of parcel field coordinates</small></div><button type="button" className={directEditEnabled ? 'button primary' : 'button secondary'} aria-pressed={directEditEnabled} onClick={() => setDirectEditEnabled(value => !value)}>{directEditEnabled ? 'Finish feature editing' : 'Enable feature editing'}</button><span className="live-pill">{validAnnotationCount} valid objects</span></div>
-                <div className="plot-wrap"><Plot points={points} result={summary} annotations={visibleAnnotations} layers={drawingLayers} editable={directEditEnabled} onAnnotationMove={moveAnnotationVertex} /></div>
-                <div className="plot-footer"><span>Linework is illustrative/contextual unless independently surveyed</span><span>Zoom-to-fit includes annotations</span></div>
+                <div className="plot-wrap"><Plot points={points} result={summary} annotations={visibleAnnotations} layers={drawingLayers} editable={directEditEnabled} onAnnotationMove={moveAnnotationVertex} onAnnotationEditStart={beginAnnotationEdit} onAnnotationEditEnd={endAnnotationEdit} /></div>
+                <div className="plot-footer"><span>Linework is illustrative/contextual unless independently surveyed</span><span>Undo/redo covers drawing objects · Ctrl/Cmd+Z</span></div>
               </div>
               <div className="panel annotation-form-panel">
                 <div className="panel-heading"><div><strong>Add drawing object</strong><small>Enter actual Easting/Northing endpoints</small></div></div>
@@ -974,17 +1068,17 @@ export default function App() {
                     return <Fragment key={annotation.id}>
                       <tr>
                         <td>{annotation.kind === 'label' ? 'Text label' : annotation.kind === 'polyline' ? annotation.category + ' · path' : annotation.category}</td>
-                        <td><select disabled={locked} aria-label="Assign annotation layer" value={getAnnotationLayerId(annotation, drawingLayers)} onChange={event => updateAnnotation(annotation.id, 'layerId', event.target.value)}>{drawingLayers.map(layer => <option key={layer.id} value={layer.id} disabled={layer.locked}>{layer.name}</option>)}</select></td>
-                        <td><input disabled={locked} aria-label="Edit annotation label" value={annotation.label} onChange={event => updateAnnotation(annotation.id, 'label', event.target.value)} /></td>
-                        <td>{annotation.kind === 'polyline' ? finiteCoord(first.easting) : <input disabled={locked} aria-label="Edit annotation start Easting" type="number" value={first.easting} onChange={event => updateAnnotation(annotation.id, annotation.kind === 'label' ? 'anchor.easting' : 'start.easting', event.target.value)} />}</td>
-                        <td>{annotation.kind === 'polyline' ? finiteCoord(first.northing) : <input disabled={locked} aria-label="Edit annotation start Northing" type="number" value={first.northing} onChange={event => updateAnnotation(annotation.id, annotation.kind === 'label' ? 'anchor.northing' : 'start.northing', event.target.value)} />}</td>
-                        <td>{annotation.kind === 'line' && last ? <input disabled={locked} aria-label="Edit annotation end Easting" type="number" value={last.easting} onChange={event => updateAnnotation(annotation.id, 'end.easting', event.target.value)} /> : last ? finiteCoord(last.easting) : '—'}</td>
-                        <td>{annotation.kind === 'line' && last ? <input disabled={locked} aria-label="Edit annotation end Northing" type="number" value={last.northing} onChange={event => updateAnnotation(annotation.id, 'end.northing', event.target.value)} /> : last ? finiteCoord(last.northing) : '—'}</td>
+                        <td><select disabled={locked} aria-label="Assign annotation layer" value={getAnnotationLayerId(annotation, drawingLayers)} onFocus={beginAnnotationEdit} onBlur={endAnnotationEdit} onChange={event => updateAnnotation(annotation.id, 'layerId', event.target.value)}>{drawingLayers.map(layer => <option key={layer.id} value={layer.id} disabled={layer.locked}>{layer.name}</option>)}</select></td>
+                        <td><input disabled={locked} aria-label="Edit annotation label" value={annotation.label} onFocus={beginAnnotationEdit} onBlur={endAnnotationEdit} onChange={event => updateAnnotation(annotation.id, 'label', event.target.value)} /></td>
+                        <td>{annotation.kind === 'polyline' ? finiteCoord(first.easting) : <input disabled={locked} aria-label="Edit annotation start Easting" type="number" value={first.easting} onFocus={beginAnnotationEdit} onBlur={endAnnotationEdit} onChange={event => updateAnnotation(annotation.id, annotation.kind === 'label' ? 'anchor.easting' : 'start.easting', event.target.value)} />}</td>
+                        <td>{annotation.kind === 'polyline' ? finiteCoord(first.northing) : <input disabled={locked} aria-label="Edit annotation start Northing" type="number" value={first.northing} onFocus={beginAnnotationEdit} onBlur={endAnnotationEdit} onChange={event => updateAnnotation(annotation.id, annotation.kind === 'label' ? 'anchor.northing' : 'start.northing', event.target.value)} />}</td>
+                        <td>{annotation.kind === 'line' && last ? <input disabled={locked} aria-label="Edit annotation end Easting" type="number" value={last.easting} onFocus={beginAnnotationEdit} onBlur={endAnnotationEdit} onChange={event => updateAnnotation(annotation.id, 'end.easting', event.target.value)} /> : last ? finiteCoord(last.easting) : '—'}</td>
+                        <td>{annotation.kind === 'line' && last ? <input disabled={locked} aria-label="Edit annotation end Northing" type="number" value={last.northing} onFocus={beginAnnotationEdit} onBlur={endAnnotationEdit} onChange={event => updateAnnotation(annotation.id, 'end.northing', event.target.value)} /> : last ? finiteCoord(last.northing) : '—'}</td>
                         <td>{locked ? <span title="Layer locked">🔒</span> : <button className="icon-button" aria-label={'Delete annotation ' + annotation.label} onClick={() => removeAnnotation(annotation.id)}>×</button>}</td>
                       </tr>
                       {annotation.kind === 'polyline' && <tr className="polyline-edit-row">
                         <td colSpan="8"><label>Polyline vertices · one Easting,Northing pair per line
-                          <textarea disabled={locked} rows="3" defaultValue={annotation.vertices.map(point => point.easting + ',' + point.northing).join('\n')} onBlur={event => updateAnnotation(annotation.id, 'vertices', event.target.value)} />
+                          <textarea disabled={locked} rows="3" defaultValue={annotation.vertices.map(point => point.easting + ',' + point.northing).join('\n')} onFocus={beginAnnotationEdit} onBlur={event => { updateAnnotation(annotation.id, 'vertices', event.target.value); endAnnotationEdit(); }} />
                         </label></td>
                       </tr>}
                     </Fragment>;

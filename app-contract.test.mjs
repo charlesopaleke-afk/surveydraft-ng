@@ -168,3 +168,40 @@ test('parcel preview never receives the contextual feature edit handler', () => 
   assert.doesNotMatch(calls[0], /editable=|onAnnotationMove=/);
   assert.match(calls[1], /editable=\{directEditEnabled\}/);
 });
+
+test('drawing history is capped at fifty states and reset when a project loads', () => {
+  assert.ok(app.includes('annotationHistoryRef = useRef'));
+  assert.ok(app.includes('.slice(-50)'));
+  assert.ok(app.includes('replaceAnnotationState(record.annotations ?? [])'));
+  assert.ok(app.includes('replaceAnnotationState(saved.annotations)'));
+  assert.ok(app.includes('annotationsRef.current = previous'));
+  assert.ok(app.includes('annotationsRef.current = next'));
+});
+
+test('pointer drags are grouped into one undo action', () => {
+  assert.ok(app.includes('onAnnotationEditStart?.()'));
+  assert.ok(app.includes("if (drag.type === 'vertex') onAnnotationEditEnd?.()"));
+  assert.ok(app.includes('onAnnotationEditStart={beginAnnotationEdit}'));
+  assert.ok(app.includes('onAnnotationEditEnd={endAnnotationEdit}'));
+  assert.ok(app.includes('recordHistory: false'));
+});
+
+test('annotation field edits are grouped by focus and blur', () => {
+  assert.ok(app.includes('onFocus={beginAnnotationEdit} onBlur={endAnnotationEdit}'));
+  assert.ok(app.includes('updateAnnotation(annotation.id, \'vertices\', event.target.value); endAnnotationEdit();'));
+});
+
+test('keyboard undo and redo only run in drawing workspace and skip text controls', () => {
+  assert.ok(app.includes("activeTab !== 'drawing'"));
+  assert.ok(app.includes('event.metaKey || event.ctrlKey'));
+  assert.ok(app.includes("['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)"));
+  assert.ok(app.includes("if (event.shiftKey) redoAnnotationEdit()"));
+  assert.ok(app.includes("key === 'y'"));
+});
+
+test('drawing editor exposes accessible undo and redo buttons', () => {
+  assert.ok(app.includes('aria-label="Undo drawing edit"'));
+  assert.ok(app.includes('aria-label="Redo drawing edit"'));
+  assert.ok(app.includes('disabled={!annotationHistory.canUndo}'));
+  assert.ok(app.includes('disabled={!annotationHistory.canRedo}'));
+});
