@@ -208,6 +208,7 @@ import {
   getDrawingCoordinates,
   DEFAULT_DRAWING_LAYERS,
   normalizeDrawingLayers,
+  getAnnotationLayerId,
   getVisibleDrawingObjects,
   isDrawingObjectLocked,
   parseDrawingVertices,
