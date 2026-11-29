@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   calculatePolygon,
   parseCoordinateCsv,
@@ -6,6 +6,21 @@ import {
   formatDms
 } from './geometry.mjs';
 import { calculateTraverse, adjustTraverse } from './traverse.mjs';
+import {
+  createLineAnnotation,
+  createTextAnnotation,
+  validateDrawingObjects,
+  getDrawingCoordinates,
+  drawingLineAppearance
+} from './drawing.mjs';
+import {
+  saveProject,
+  listProjects,
+  getProject,
+  deleteProject,
+  serializeProjectBackup,
+  parseProjectBackup
+} from './project-store.mjs';
 
 const SAMPLE_POINTS = [
   { id: '1', easting: 500000, northing: 760250, beaconId: 'BM-01' },
@@ -38,28 +53,41 @@ function escapeText(value) {
   }[character]));
 }
 
-function Plot({ points, result }) {
+function Plot({ points, result, annotations = [] }) {
   const width = 760;
   const height = 510;
   const pad = 78;
+  const validAnnotations = annotations.filter(annotation =>
+    validateDrawingObjects([annotation]).valid
+  );
 
-  if (!result || result.points.length < 3) {
-    return <div className="plot-empty">Add at least three valid coordinate points to see the parcel plot.</div>;
+  if ((!result || result.points.length < 3) && validAnnotations.length === 0) {
+    return <div className="plot-empty">Add valid parcel coordinates or drawing annotations to see the drawing.</div>;
   }
 
-  const extent = result.extent;
-  const spanE = Math.max(extent.maxEasting - extent.minEasting, 0.001);
-  const spanN = Math.max(extent.maxNorthing - extent.minNorthing, 0.001);
+  const coordinateList = [
+    ...(result?.points ?? []),
+    ...getDrawingCoordinates(validAnnotations)
+  ];
+  if (!coordinateList.length) return <div className="plot-empty">No drawable coordinates found.</div>;
+
+  const minE = Math.min(...coordinateList.map(point => Number(point.easting)));
+  const maxE = Math.max(...coordinateList.map(point => Number(point.easting)));
+  const minN = Math.min(...coordinateList.map(point => Number(point.northing)));
+  const maxN = Math.max(...coordinateList.map(point => Number(point.northing)));
+  const spanE = Math.max(maxE - minE, 0.001);
+  const spanN = Math.max(maxN - minN, 0.001);
   const scale = Math.min((width - pad * 2) / spanE, (height - pad * 2) / spanN);
-  const centerE = (extent.minEasting + extent.maxEasting) / 2;
-  const centerN = (extent.minNorthing + extent.maxNorthing) / 2;
-  const coords = result.points.map(point => ({
-    x: width / 2 + (point.easting - centerE) * scale,
-    y: height / 2 - (point.northing - centerN) * scale
-  }));
+  const centerE = (minE + maxE) / 2;
+  const centerN = (minN + maxN) / 2;
+  const toScreen = point => ({
+    x: width / 2 + (Number(point.easting) - centerE) * scale,
+    y: height / 2 - (Number(point.northing) - centerN) * scale
+  });
+  const coords = result?.points.map(toScreen) ?? [];
 
   return (
-    <svg className="plot-svg" viewBox={'0 0 ' + width + ' ' + height} role="img" aria-label="Parcel boundary plotted from Easting and Northing coordinates">
+    <svg className="plot-svg" viewBox={'0 0 ' + width + ' ' + height} role="img" aria-label="Survey drawing with parcel and coordinate-anchored annotations">
       <defs>
         <pattern id="plot-grid" width="28" height="28" patternUnits="userSpaceOnUse">
           <path d="M 28 0 L 0 0 0 28" fill="none" stroke="#e8eef0" strokeWidth="1" />
@@ -67,25 +95,45 @@ function Plot({ points, result }) {
       </defs>
       <rect width={width} height={height} fill="#fbfcfc" />
       <rect width={width} height={height} fill="url(#plot-grid)" />
-      <polygon
-        points={coords.map(point => point.x + ',' + point.y).join(' ')}
-        fill="#e3f1e9"
-        stroke="#237b53"
-        strokeWidth="2.8"
-        strokeLinejoin="round"
-      />
-      {coords.map((point, index) => {
-        const next = coords[(index + 1) % coords.length];
-        const segment = result.segments[index];
+      {validAnnotations.filter(annotation => annotation.kind === 'line').map(annotation => {
+        const start = toScreen(annotation.start);
+        const end = toScreen(annotation.end);
+        const style = drawingLineAppearance(annotation.category);
         return (
-          <g key={result.points[index].id}>
-            <circle cx={point.x} cy={point.y} r="5" fill="#1f7650" stroke="#fff" strokeWidth="2" />
-            <text x={point.x + 10} y={point.y - 10} className="point-label">P{result.points[index].id}</text>
-            <text x={(point.x + next.x) / 2} y={(point.y + next.y) / 2 - 9} className="segment-label">
-              {fmt(segment.distance, 2)} m
-            </text>
+          <g key={annotation.id}>
+            <line x1={start.x} y1={start.y} x2={end.x} y2={end.y}
+              stroke={style.color} strokeWidth={style.width}
+              strokeDasharray={style.dash || undefined} strokeLinecap="round" />
+            <text x={(start.x + end.x) / 2} y={(start.y + end.y) / 2 - 8}
+              textAnchor="middle" className="annotation-label">{annotation.label}</text>
           </g>
         );
+      })}
+      {result && coords.length >= 3 && (
+        <>
+          <polygon points={coords.map(point => point.x + ',' + point.y).join(' ')}
+            fill="#e3f1e9" stroke="#237b53" strokeWidth="2.8" strokeLinejoin="round" />
+          {coords.map((point, index) => {
+            const next = coords[(index + 1) % coords.length];
+            const segment = result.segments[index];
+            return (
+              <g key={result.points[index].id}>
+                <circle cx={point.x} cy={point.y} r="5" fill="#1f7650" stroke="#fff" strokeWidth="2" />
+                <text x={point.x + 10} y={point.y - 10} className="point-label">P{result.points[index].id}</text>
+                <text x={(point.x + next.x) / 2} y={(point.y + next.y) / 2 - 9} className="segment-label">
+                  {fmt(segment.distance, 2)} m
+                </text>
+              </g>
+            );
+          })}
+        </>
+      )}
+      {validAnnotations.filter(annotation => annotation.kind === 'label').map(annotation => {
+        const point = toScreen(annotation.anchor);
+        return <g key={annotation.id}>
+          <circle cx={point.x} cy={point.y} r="3.5" fill="#a46a32" />
+          <text x={point.x + 7} y={point.y - 7} className="annotation-label">{annotation.label}</text>
+        </g>;
       })}
       <g transform="translate(690 54)">
         <text x="0" y="-13" textAnchor="middle" className="north-letter">N</text>
@@ -110,7 +158,21 @@ export default function App() {
   const [adjustmentMethod, setAdjustmentMethod] = useState('bowditch');
   const [traverseResult, setTraverseResult] = useState(null);
   const [traverseError, setTraverseError] = useState('');
+  const [annotations, setAnnotations] = useState([]);
+  const [lineCategory, setLineCategory] = useState('road');
+  const [lineLabel, setLineLabel] = useState('EXISTING ROAD');
+  const [lineStyle, setLineStyle] = useState('dashed');
+  const [startEasting, setStartEasting] = useState('499990');
+  const [startNorthing, setStartNorthing] = useState('760235');
+  const [endEasting, setEndEasting] = useState('500025');
+  const [endNorthing, setEndNorthing] = useState('760235');
+  const [annotationErrors, setAnnotationErrors] = useState([]);
+  const [activeProjectId, setActiveProjectId] = useState(null);
+  const [savedProjects, setSavedProjects] = useState([]);
+  const [selectedProjectId, setSelectedProjectId] = useState('');
+  const [storageAvailable, setStorageAvailable] = useState(true);
   const fileInput = useRef(null);
+  const backupInput = useRef(null);
 
   const validation = useMemo(() => validateCoordinatePoints(points), [points]);
   const polygonResult = useMemo(() => {
@@ -186,6 +248,154 @@ export default function App() {
 
   const summary = polygonResult;
   const segments = summary?.segments ?? [];
+  const annotationValidation = validateDrawingObjects(annotations);
+  const validAnnotationCount = annotations.filter(item => validateDrawingObjects([item]).valid).length;
+
+  const refreshSavedProjects = async () => {
+    const projects = await listProjects();
+    setSavedProjects(projects);
+    setStorageAvailable(true);
+    return projects;
+  };
+
+  const saveCurrentProject = async () => {
+    try {
+      const record = await saveProject({
+        id: activeProjectId ?? undefined,
+        name: projectName,
+        unit,
+        crs,
+        crsConfirmed,
+        points,
+        annotations
+      });
+      setActiveProjectId(record.id);
+      setSelectedProjectId(record.id);
+      await refreshSavedProjects();
+      setMessage('Project saved in this browser: ' + record.name + '.');
+    } catch (error) {
+      setStorageAvailable(false);
+      setMessage('Could not save project: ' + error.message);
+    }
+  };
+
+  const openSelectedProject = async () => {
+    if (!selectedProjectId) return;
+    try {
+      const record = await getProject(selectedProjectId);
+      setActiveProjectId(record.id);
+      setProjectName(record.name);
+      setUnit(record.unit);
+      setCrs(record.crs);
+      setCrsConfirmed(record.crsConfirmed);
+      setPoints(record.points);
+      setAnnotations(record.annotations ?? []);
+      setMessage('Opened local project: ' + record.name + '.');
+    } catch (error) {
+      setMessage('Could not open project: ' + error.message);
+    }
+  };
+
+  const removeSelectedProject = async () => {
+    const id = selectedProjectId || activeProjectId;
+    if (!id) return;
+    const existing = savedProjects.find(project => project.id === id);
+    if (!window.confirm('Delete the locally saved project "' + (existing?.name ?? projectName) + '"? This cannot be undone.')) return;
+    try {
+      await deleteProject(id);
+      if (activeProjectId === id) setActiveProjectId(null);
+      setSelectedProjectId('');
+      await refreshSavedProjects();
+      setMessage('Saved project deleted from this browser.');
+    } catch (error) {
+      setMessage('Could not delete project: ' + error.message);
+    }
+  };
+
+  const downloadProjectBackup = () => {
+    try {
+      const json = serializeProjectBackup({
+        id: activeProjectId ?? undefined,
+        name: projectName,
+        unit,
+        crs,
+        crsConfirmed,
+        points,
+        annotations
+      });
+      const blob = new Blob([json], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = (projectName.trim() || 'survey-project').replace(/[^a-z0-9-_]+/gi, '-') + '.surveydraft.json';
+      link.click();
+      URL.revokeObjectURL(url);
+      setMessage('Project backup exported as JSON.');
+    } catch (error) {
+      setMessage('Could not create backup: ' + error.message);
+    }
+  };
+
+  const restoreProjectBackup = async event => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    try {
+      const record = parseProjectBackup(await file.text());
+      const saved = await saveProject(record);
+      setActiveProjectId(saved.id);
+      setSelectedProjectId(saved.id);
+      setProjectName(saved.name);
+      setUnit(saved.unit);
+      setCrs(saved.crs);
+      setCrsConfirmed(saved.crsConfirmed);
+      setPoints(saved.points);
+      setAnnotations(saved.annotations);
+      await refreshSavedProjects();
+      setMessage('Project backup restored: ' + saved.name + '.');
+    } catch (error) {
+      setMessage('Could not restore backup: ' + error.message);
+    } finally {
+      event.target.value = '';
+    }
+  };
+
+  const addDrawingObject = event => {
+    event.preventDefault();
+    try {
+      const object = lineCategory === 'text-label'
+        ? createTextAnnotation({
+            label: lineLabel,
+            anchor: { easting: startEasting, northing: startNorthing }
+          })
+        : createLineAnnotation({
+            category: lineCategory,
+            label: lineLabel,
+            lineStyle,
+            start: { easting: startEasting, northing: startNorthing },
+            end: { easting: endEasting, northing: endNorthing }
+          });
+      setAnnotations(current => [...current, object]);
+      setAnnotationErrors([]);
+      setMessage('Drawing annotation added in project coordinates.');
+    } catch (error) {
+      setAnnotationErrors([error.message]);
+    }
+  };
+
+  const updateAnnotation = (id, field, value) => {
+    setAnnotations(current => current.map(item => {
+      if (item.id !== id) return item;
+      if (field === 'label') return { ...item, label: value };
+      const [part, coordinate] = field.split('.');
+      return { ...item, [part]: { ...item[part], [coordinate]: value } };
+    }));
+  };
+
+  const summaryTitle = activeTab === 'traverse' ? 'Traverse computation'
+    : activeTab === 'details' ? 'Segment report'
+    : activeTab === 'drawing' ? 'Drawing editor'
+    : activeTab === 'projects' ? 'Saved projects'
+    : 'Parcel plotting studio';
 
   return (
     <div className="app-shell">
@@ -197,7 +407,9 @@ export default function App() {
         <div className="nav-caption">WORKSPACE</div>
         <button className={'nav-item ' + (activeTab === 'parcel' ? 'active' : '')} onClick={() => setActiveTab('parcel')}>⌖ <span>Parcel plotting</span></button>
         <button className={'nav-item ' + (activeTab === 'traverse' ? 'active' : '')} onClick={() => setActiveTab('traverse')}>∠ <span>Traverse computation</span></button>
+        <button className={'nav-item ' + (activeTab === 'drawing' ? 'active' : '')} onClick={() => setActiveTab('drawing')}>✎ <span>Drawing editor</span></button>
         <button className={'nav-item ' + (activeTab === 'details' ? 'active' : '')} onClick={() => setActiveTab('details')}>▤ <span>Segment report</span></button>
+        <button className={'nav-item ' + (activeTab === 'projects' ? 'active' : '')} onClick={() => setActiveTab('projects')}>▣ <span>Saved projects</span></button>
         <div className="sidebar-bottom">
           <div className="local-status"><span className="status-dot" /> Browser draft session <small>Cloud sync not enabled</small></div>
           <div className="sidebar-foot">SurveyDraft NG · Development build</div>
@@ -208,10 +420,13 @@ export default function App() {
         <header className="topbar">
           <div>
             <div className="breadcrumb">Workspace / <strong>{projectName}</strong></div>
-            <h1>{activeTab === 'traverse' ? 'Traverse computation' : activeTab === 'details' ? 'Segment report' : 'Parcel plotting studio'}</h1>
+            <h1>{summaryTitle}</h1>
           </div>
           <div className="top-actions">
-            <button className="button secondary" onClick={() => setPoints(SAMPLE_POINTS)}>Load sample</button>
+            <button className="button secondary" onClick={saveCurrentProject} disabled={!storageAvailable}>Save locally</button>
+            <button className="button secondary" onClick={() => backupInput.current?.click()}>Restore backup</button>
+            <input ref={backupInput} type="file" accept=".json,.surveydraft.json" hidden onChange={restoreProjectBackup} />
+            <button className="button secondary" onClick={downloadProjectBackup}>Export backup</button>
             <button className="button primary" onClick={() => window.print()} disabled={!polygonResult}>Print preview</button>
           </div>
         </header>
@@ -221,6 +436,17 @@ export default function App() {
           <label>Coordinate unit<select value={unit} onChange={event => setUnit(event.target.value)}><option value="m">Metres (m)</option><option value="ft">Feet (ft)</option></select></label>
           <label>Declared coordinate reference<select value={crs} onChange={event => { setCrs(event.target.value); setCrsConfirmed(false); }}><option>UTM Zone 31N</option><option>UTM Zone 32N</option><option>Local grid / other</option><option>Unknown — not confirmed</option></select></label>
           <label className="confirm-crs"><input type="checkbox" checked={crsConfirmed} onChange={event => setCrsConfirmed(event.target.checked)} /> I confirm this CRS selection is from the field/job records</label>
+        </section>
+        <section className="saved-project-strip">
+          <div><strong>Local project storage</strong><small>{storageAvailable ? 'Projects are saved only in this browser until cloud sync is implemented.' : 'Browser storage is unavailable in this context.'}</small></div>
+          <div className="saved-project-controls">
+            <select value={selectedProjectId} onChange={event => setSelectedProjectId(event.target.value)} aria-label="Select a saved survey project">
+              <option value="">Choose saved project…</option>
+              {savedProjects.map(project => <option key={project.id} value={project.id}>{project.name} · {project.pointCount} pts</option>)}
+            </select>
+            <button className="button secondary" onClick={openSelectedProject} disabled={!selectedProjectId}>Open</button>
+            <button className="button danger" onClick={removeSelectedProject} disabled={!selectedProjectId && !activeProjectId}>Delete</button>
+          </div>
         </section>
 
         {message && <div className="message" role="status">{message}<button onClick={() => setMessage('')} aria-label="Dismiss message">×</button></div>}
@@ -238,7 +464,7 @@ export default function App() {
             <section className="workspace-grid">
               <div className="panel drawing-panel">
                 <div className="panel-heading"><div><strong>Parcel drawing</strong><small>Coordinate-space preview · equal axis scale</small></div><span className="live-pill">● Live calculation</span></div>
-                <div className="plot-wrap"><Plot points={points} result={summary} /></div>
+                <div className="plot-wrap"><Plot points={points} result={summary} annotations={annotations} /></div>
                 <div className="plot-footer"><span>North arrow indicates grid north only</span><span>Drawing preview only · not a print-ready survey plan</span></div>
               </div>
               <div className="panel input-panel">
@@ -276,6 +502,70 @@ export default function App() {
           </>
         )}
 
+
+        {activeTab === 'drawing' && (
+          <>
+            <section className="workspace-grid drawing-editor-grid">
+              <div className="panel drawing-panel">
+                <div className="panel-heading"><div><strong>Coordinate-anchored drawing</strong><small>Roads and reference features use the same project coordinate space</small></div><span className="live-pill">{validAnnotationCount} valid objects</span></div>
+                <div className="plot-wrap"><Plot points={points} result={summary} annotations={annotations} /></div>
+                <div className="plot-footer"><span>Linework is illustrative/contextual unless independently surveyed</span><span>Zoom-to-fit includes annotations</span></div>
+              </div>
+              <div className="panel annotation-form-panel">
+                <div className="panel-heading"><div><strong>Add drawing object</strong><small>Enter actual Easting/Northing endpoints</small></div></div>
+                <form className="annotation-form" onSubmit={addDrawingObject}>
+                  <label>Object type
+                    <select value={lineCategory} onChange={event => setLineCategory(event.target.value)}>
+                      <option value="road">Existing road</option>
+                      <option value="proposed-road">Proposed road</option>
+                      <option value="adjoining-boundary">Adjoining boundary</option>
+                      <option value="reference-line">Reference line</option>
+                      <option value="custom-line">Custom line</option>
+                      <option value="text-label">Text label / note</option>
+                    </select>
+                  </label>
+                  <label>Label / annotation text
+                    <input value={lineLabel} onChange={event => setLineLabel(event.target.value)} placeholder="e.g. EXISTING ROAD" required />
+                  </label>
+                  <div className="annotation-coordinates">
+                    <label>{lineCategory === 'text-label' ? 'Label Easting' : 'Start Easting'}<input type="number" value={startEasting} onChange={event => setStartEasting(event.target.value)} required /></label>
+                    <label>{lineCategory === 'text-label' ? 'Label Northing' : 'Start Northing'}<input type="number" value={startNorthing} onChange={event => setStartNorthing(event.target.value)} required /></label>
+                    {lineCategory !== 'text-label' && <>
+                      <label>End Easting<input type="number" value={endEasting} onChange={event => setEndEasting(event.target.value)} required /></label>
+                      <label>End Northing<input type="number" value={endNorthing} onChange={event => setEndNorthing(event.target.value)} required /></label>
+                    </>}
+                  </div>
+                  {lineCategory !== 'text-label' && <label>Line style
+                    <select value={lineStyle} onChange={event => setLineStyle(event.target.value)}>
+                      <option value="solid">Solid</option><option value="dashed">Dashed</option><option value="dotted">Dotted</option>
+                    </select>
+                  </label>}
+                  <button className="button primary" type="submit">Add to drawing</button>
+                  {annotationErrors.map((error, index) => <p className="error-text" key={index}>{error}</p>)}
+                </form>
+              </div>
+            </section>
+            <section className="panel annotations-list-panel">
+              <div className="panel-heading"><div><strong>Drawing objects</strong><small>Edit labels and coordinate endpoints or remove a feature</small></div><span className={annotationValidation.valid ? 'validation-good' : 'validation-bad'}>{annotations.length} objects</span></div>
+              {annotations.length === 0 ? <p className="subtle-text">No drawing annotations yet. Add a road, adjoining boundary, reference line or text label above.</p> :
+                <div className="report-table-wrap"><table className="report-table annotation-table">
+                  <thead><tr><th>Type</th><th>Label</th><th>Start / label E</th><th>Start / label N</th><th>End E</th><th>End N</th><th></th></tr></thead>
+                  <tbody>{annotations.map(annotation => <tr key={annotation.id}>
+                    <td>{annotation.kind === 'label' ? 'Text label' : annotation.category}</td>
+                    <td><input aria-label="Edit annotation label" value={annotation.label} onChange={event => updateAnnotation(annotation.id, 'label', event.target.value)} /></td>
+                    <td><input aria-label="Edit annotation start Easting" type="number" value={annotation.kind === 'label' ? annotation.anchor.easting : annotation.start.easting} onChange={event => updateAnnotation(annotation.id, annotation.kind === 'label' ? 'anchor.easting' : 'start.easting', event.target.value)} /></td>
+                    <td><input aria-label="Edit annotation start Northing" type="number" value={annotation.kind === 'label' ? annotation.anchor.northing : annotation.start.northing} onChange={event => updateAnnotation(annotation.id, annotation.kind === 'label' ? 'anchor.northing' : 'start.northing', event.target.value)} /></td>
+                    {annotation.kind === 'line' ? <>
+                      <td><input aria-label="Edit annotation end Easting" type="number" value={annotation.end.easting} onChange={event => updateAnnotation(annotation.id, 'end.easting', event.target.value)} /></td>
+                      <td><input aria-label="Edit annotation end Northing" type="number" value={annotation.end.northing} onChange={event => updateAnnotation(annotation.id, 'end.northing', event.target.value)} /></td>
+                    </> : <><td>—</td><td>—</td></>}
+                    <td><button className="icon-button" aria-label={'Delete annotation ' + annotation.label} onClick={() => setAnnotations(current => current.filter(item => item.id !== annotation.id))}>×</button></td>
+                  </tr>)}</tbody>
+                </table></div>}
+              {annotationValidation.errors.map((error, index) => <p className="error-text" key={index}>{error}</p>)}
+            </section>
+          </>
+        )}
         {activeTab === 'details' && (
           <section className="panel report-panel">
             <div className="panel-heading"><div><strong>Boundary segment report</strong><small>Whole-circle azimuth is measured clockwise from grid north</small></div></div>
@@ -288,6 +578,21 @@ export default function App() {
           </section>
         )}
 
+
+        {activeTab === 'projects' && (
+          <section className="panel projects-panel">
+            <div className="panel-heading"><div><strong>Saved survey projects</strong><small>Local browser storage · cloud synchronization is not connected yet</small></div><span className="live-pill">{savedProjects.length} saved</span></div>
+            {savedProjects.length === 0 ? <p className="subtle-text">No projects have been saved in this browser. Use “Save locally” to store the current draft.</p> :
+              <div className="saved-project-list">{savedProjects.map(project => <div className="saved-project-row" key={project.id}>
+                <div><strong>{project.name}</strong><small>{project.pointCount} coordinate points · Updated {new Date(project.updatedAt).toLocaleString()}</small></div>
+                <div className="saved-project-actions">
+                  <button className="button secondary" onClick={() => { setSelectedProjectId(project.id); getProject(project.id).then(record => { setActiveProjectId(record.id); setProjectName(record.name); setUnit(record.unit); setCrs(record.crs); setCrsConfirmed(record.crsConfirmed); setPoints(record.points); setAnnotations(record.annotations ?? []); setMessage('Opened local project: ' + record.name + '.'); }).catch(error => setMessage(error.message)); }}>Open</button>
+                  <button className="button danger" onClick={async () => { if (!window.confirm('Delete ' + project.name + ' from this browser?')) return; await deleteProject(project.id); if (activeProjectId === project.id) setActiveProjectId(null); setSavedProjects(await listProjects()); setMessage('Project deleted.'); }}>Delete</button>
+                </div>
+              </div>)}</div>}
+            <div className="project-storage-note">Projects are stored on this device and browser only. Clearing browser data can remove them. Export a JSON backup for portability. Cloud backup will be added with the Cloudflare storage milestone.</div>
+          </section>
+        )}
         {activeTab === 'traverse' && (
           <section className="panel traverse-panel">
             <div className="panel-heading"><div><strong>Traverse observations</strong><small>Separate workflow for observed distances and whole-circle azimuths</small></div></div>
