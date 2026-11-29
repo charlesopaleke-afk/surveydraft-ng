@@ -1,5 +1,5 @@
 import { calculatePolygon } from './geometry.mjs';
-import { getDrawingCoordinates, validateDrawingObjects, drawingLineAppearance, getVisibleDrawingObjects, DEFAULT_DRAWING_LAYERS, normalizeDrawingLayers } from './drawing.mjs';
+import { getDrawingCoordinates, validateDrawingObjects, drawingLineAppearance, getVisibleDrawingObjects, DEFAULT_DRAWING_LAYERS, normalizeDrawingLayers, getAnnotationLayerId } from './drawing.mjs';
 
 export const SURVEY_PAGE_SIZES_MM = Object.freeze({
   A4: Object.freeze({ width: 297, height: 210 }),
@@ -224,11 +224,9 @@ export function createSurveyPlanModel({
   }
 
   validAnnotations.forEach(annotation => {
-    const appearance = drawingLineAppearance(annotation.category);
-    const color = annotation.category === 'proposed-road' ? COLORS.proposed
-      : annotation.category === 'road' ? COLORS.road
-      : annotation.category === 'reference-line' ? COLORS.muted
-      : COLORS.boundary;
+    const layer = layers.find(item => item.id === getAnnotationLayerId(annotation, layers));
+    const appearance = drawingLineAppearance(annotation.category, layer);
+    const color = appearance.color;
     if (annotation.kind === 'line') {
       const start = projectToPage(annotation.start);
       const end = projectToPage(annotation.end);
@@ -249,7 +247,8 @@ export function createSurveyPlanModel({
       addText(commands, middle.x, middle.y + 2, annotation.label, 5.5, { align: 'center', color });
     } else if (annotation.kind === 'label') {
       const anchor = projectToPage(annotation.anchor);
-      addText(commands, anchor.x, anchor.y, annotation.label, 6, { bold: true, color: COLORS.ink });
+      const layer = layers.find(item => item.id === getAnnotationLayerId(annotation, layers));
+      addText(commands, anchor.x, anchor.y, annotation.label, 6, { bold: true, color: layer?.color ?? COLORS.ink });
     }
   });
 

@@ -8,6 +8,7 @@ import {
 import { calculateTraverse, adjustTraverse } from './traverse.mjs';
 import {
   createLineAnnotation,
+  createCustomDrawingLayer,
   createPolylineAnnotation,
   createTextAnnotation,
   validateDrawingObjects,
@@ -60,7 +61,7 @@ function escapeText(value) {
   }[character]));
 }
 
-function Plot({ points, result, annotations = [] }) {
+function Plot({ points, result, annotations = [], layers = [] }) {
   const width = 760;
   const height = 510;
   const pad = 78;
@@ -158,7 +159,8 @@ function Plot({ points, result, annotations = [] }) {
         const first = screenPoints[0];
         const last = screenPoints[screenPoints.length - 1];
         const middle = screenPoints[Math.floor(screenPoints.length / 2)];
-        const style = drawingLineAppearance(annotation.category);
+        const layer = layers.find(item => item.id === getAnnotationLayerId(annotation, layers));
+        const style = drawingLineAppearance(annotation.category, layer);
         const dash = annotation.lineStyle === 'dashed' ? '8 5' : annotation.lineStyle === 'dotted' ? '2 4' : undefined;
         return (
           <g key={annotation.id}>
@@ -196,7 +198,7 @@ function Plot({ points, result, annotations = [] }) {
         const point = toScreen(annotation.anchor);
         return <g key={annotation.id}>
           <circle cx={point.x} cy={point.y} r="3.5" fill="#a46a32" />
-          <text x={point.x + 7} y={point.y - 7} className="annotation-label">{annotation.label}</text>
+          <text x={point.x + 7} y={point.y - 7} className="annotation-label" fill={layers.find(layer => layer.id === getAnnotationLayerId(annotation, layers))?.color ?? '#a46a32'}>{annotation.label}</text>
         </g>;
       })}
       <g transform="translate(690 54)">
@@ -226,6 +228,8 @@ export default function App() {
   const [annotations, setAnnotations] = useState([]);
   const [drawingLayers, setDrawingLayers] = useState(() => normalizeDrawingLayers());
   const [annotationLayerId, setAnnotationLayerId] = useState('roads');
+  const [newLayerName, setNewLayerName] = useState('');
+  const [newLayerColor, setNewLayerColor] = useState('#526d7a');
   const [polylineCoordinates, setPolylineCoordinates] = useState('500000,760250\n500010,760260\n500020,760250');
   const [planDetails, setPlanDetails] = useState({ propertyOwner: '', locality: '', lga: '', state: '', surveyorName: '', surveyorRegistration: '', planNumber: '', surveyDate: '' });
   const [pageSize, setPageSize] = useState('A4');
@@ -341,7 +345,7 @@ export default function App() {
   const validAnnotationCount = annotations.filter(item => validateDrawingObjects([item]).valid).length;
   const visibleAnnotations = useMemo(() => getVisibleDrawingObjects(annotations, drawingLayers), [annotations, drawingLayers]);
   const layerCounts = useMemo(() => Object.fromEntries(drawingLayers.map(layer => [
-    layer.id, annotations.filter(item => getAnnotationLayerId(item) === layer.id).length
+    layer.id, annotations.filter(item => getAnnotationLayerId(item, drawingLayers) === layer.id).length
   ])), [annotations, drawingLayers]);
 
   const refreshSavedProjects = async () => {
@@ -528,9 +532,14 @@ export default function App() {
     }
     try {
       const parsedVertices = field === 'vertices' ? parseDrawingVertices(value) : null;
+      if (field === 'layerId') {
+        const targetLayer = drawingLayers.find(layer => layer.id === value);
+        if (!targetLayer || targetLayer.locked) throw new Error('Choose an existing unlocked layer.');
+      }
       setAnnotations(current => current.map(item => {
         if (item.id !== id) return item;
         if (field === 'label') return { ...item, label: value };
+        if (field === 'layerId') return { ...item, layerId: value };
         if (field === 'vertices') return { ...item, vertices: parsedVertices };
         const [part, coordinate] = field.split('.');
         return { ...item, [part]: { ...item[part], [coordinate]: value === '' ? '' : Number(value) } };
@@ -551,7 +560,62 @@ export default function App() {
   };
 
   const toggleDrawingLayer = (id, field, value) => {
+    if (!['visible', 'locked'].includes(field)) return;
     setDrawingLayers(current => current.map(layer => layer.id === id ? { ...layer, [field]: value } : layer));
+  };
+
+  const addCustomDrawingLayer = event => {
+    event.preventDefault();
+    try {
+      const layer = createCustomDrawingLayer(newLayerName, newLayerColor, drawingLayers);
+      setDrawingLayers(current => normalizeDrawingLayers([...current, layer]));
+      setAnnotationLayerId(layer.id);
+      setNewLayerName('');
+      setAnnotationErrors([]);
+      setMessage('Custom drawing layer "' + layer.name + '" added.');
+    } catch (error) {
+      setAnnotationErrors([error.message]);
+    }
+  };
+
+  const updateCustomDrawingLayer = (id, field, value) => {
+    const existing = drawingLayers.find(layer => layer.id === id);
+    if (!existing || !id.startsWith('custom-layer-')) return;
+    try {
+      if (field === 'name') {
+        const name = String(value ?? '').trim().slice(0, 48);
+        if (!name) throw new TypeError('A custom layer name cannot be blank.');
+        if (drawingLayers.some(layer => layer.id !== id && layer.name.toLowerCase() === name.toLowerCase())) {
+          throw new RangeError('A drawing layer with this name already exists.');
+        }
+        setDrawingLayers(current => current.map(layer => layer.id === id ? { ...layer, name } : layer));
+      } else if (field === 'color') {
+        if (!/^#[0-9a-f]{6}$/i.test(String(value))) throw new TypeError('Choose a valid layer colour.');
+        setDrawingLayers(current => current.map(layer => layer.id === id ? { ...layer, color: value.toLowerCase() } : layer));
+      }
+      setAnnotationErrors([]);
+    } catch (error) {
+      setAnnotationErrors([error.message]);
+    }
+  };
+
+  const removeCustomDrawingLayer = id => {
+    const existing = drawingLayers.find(layer => layer.id === id);
+    if (!existing || !id.startsWith('custom-layer-')) {
+      setAnnotationErrors(['Built-in drawing layers cannot be deleted.']);
+      return;
+    }
+    if (existing.locked) {
+      setAnnotationErrors(['Unlock this layer before deleting it.']);
+      return;
+    }
+    if (annotations.some(annotation => getAnnotationLayerId(annotation, drawingLayers) === id)) {
+      setAnnotationErrors(['Move or remove the objects in this layer before deleting it.']);
+      return;
+    }
+    setDrawingLayers(current => current.filter(layer => layer.id !== id));
+    if (annotationLayerId === id) setAnnotationLayerId('roads');
+    setMessage('Custom drawing layer deleted.');
   };
 
   const summaryTitle = activeTab === 'traverse' ? 'Traverse computation'
@@ -629,7 +693,7 @@ export default function App() {
             <section className="workspace-grid">
               <div className="panel drawing-panel">
                 <div className="panel-heading"><div><strong>Parcel drawing</strong><small>Coordinate-space preview · equal axis scale</small></div><span className="live-pill">● Live calculation</span></div>
-                <div className="plot-wrap"><Plot points={points} result={summary} annotations={visibleAnnotations} /></div>
+                <div className="plot-wrap"><Plot points={points} result={summary} annotations={visibleAnnotations} layers={drawingLayers} /></div>
                 <div className="plot-footer"><span>North arrow indicates grid north only</span><span>{annotations.length} drawing annotations</span></div>
               </div>
               <div className="panel input-panel">
@@ -672,18 +736,31 @@ export default function App() {
           <>
             <section className="panel drawing-layers-panel">
               <div className="panel-heading"><div><strong>Drawing layers</strong><small>Hide features or lock a layer to protect its objects from editing</small></div><span className="live-pill">{visibleAnnotations.length} visible</span></div>
-              <div className="drawing-layer-list">{drawingLayers.map(layer => (
-                <div className="drawing-layer-row" key={layer.id}>
-                  <strong>{layer.name}</strong><small>{layerCounts[layer.id] ?? 0} objects</small>
+              <div className="drawing-layer-list">{drawingLayers.map(layer => {
+                const isCustom = layer.id.startsWith('custom-layer-');
+                return <div className="drawing-layer-row" key={layer.id}>
+                  <div className="drawing-layer-name">
+                    {isCustom
+                      ? <input aria-label={'Rename layer ' + layer.name} value={layer.name} onChange={event => updateCustomDrawingLayer(layer.id, 'name', event.target.value)} />
+                      : <strong>{layer.name}</strong>}
+                    <small>{layerCounts[layer.id] ?? 0} objects</small>
+                  </div>
+                  {isCustom && <input type="color" aria-label={'Colour for layer ' + layer.name} value={layer.color || '#526d7a'} onChange={event => updateCustomDrawingLayer(layer.id, 'color', event.target.value)} />}
                   <label><input type="checkbox" checked={layer.visible} onChange={event => toggleDrawingLayer(layer.id, 'visible', event.target.checked)} /> Visible</label>
                   <label><input type="checkbox" checked={layer.locked} onChange={event => toggleDrawingLayer(layer.id, 'locked', event.target.checked)} /> Locked</label>
-                </div>
-              ))}</div>
+                  {isCustom && <button type="button" className="icon-button" aria-label={'Delete layer ' + layer.name} onClick={() => removeCustomDrawingLayer(layer.id)}>×</button>}
+                </div>;
+              })}</div>
+              <form className="custom-layer-form" onSubmit={addCustomDrawingLayer}>
+                <label>New custom layer<input value={newLayerName} onChange={event => setNewLayerName(event.target.value)} maxLength="48" placeholder="e.g. Drainage, utilities, fence" required /></label>
+                <label>Layer colour<input type="color" value={newLayerColor} onChange={event => setNewLayerColor(event.target.value)} /></label>
+                <button className="button secondary" type="submit">Add layer</button>
+              </form>
             </section>
             <section className="workspace-grid drawing-editor-grid">
               <div className="panel drawing-panel">
                 <div className="panel-heading"><div><strong>Coordinate-anchored drawing</strong><small>Roads and reference features use the same project coordinate space</small></div><span className="live-pill">{validAnnotationCount} valid objects</span></div>
-                <div className="plot-wrap"><Plot points={points} result={summary} annotations={visibleAnnotations} /></div>
+                <div className="plot-wrap"><Plot points={points} result={summary} annotations={visibleAnnotations} layers={drawingLayers} /></div>
                 <div className="plot-footer"><span>Linework is illustrative/contextual unless independently surveyed</span><span>Zoom-to-fit includes annotations</span></div>
               </div>
               <div className="panel annotation-form-panel">
@@ -733,7 +810,7 @@ export default function App() {
               <div className="panel-heading"><div><strong>Drawing objects</strong><small>Edit labels and coordinate endpoints or remove a feature</small></div><span className={annotationValidation.valid ? 'validation-good' : 'validation-bad'}>{annotations.length} objects</span></div>
               {annotations.length === 0 ? <p className="subtle-text">No drawing annotations yet. Add a road, adjoining boundary, reference line or text label above.</p> :
                 <div className="report-table-wrap"><table className="report-table annotation-table">
-                  <thead><tr><th>Type</th><th>Label</th><th>Start / label E</th><th>Start / label N</th><th>End E</th><th>End N</th><th></th></tr></thead>
+                  <thead><tr><th>Type</th><th>Layer</th><th>Label</th><th>Start / label E</th><th>Start / label N</th><th>End E</th><th>End N</th><th></th></tr></thead>
                   <tbody>{annotations.map(annotation => {
                     const locked = isDrawingObjectLocked(annotation, drawingLayers);
                     const first = annotation.kind === 'label' ? annotation.anchor
@@ -742,6 +819,7 @@ export default function App() {
                     return <Fragment key={annotation.id}>
                       <tr>
                         <td>{annotation.kind === 'label' ? 'Text label' : annotation.kind === 'polyline' ? annotation.category + ' · path' : annotation.category}</td>
+                        <td><select disabled={locked} aria-label="Assign annotation layer" value={getAnnotationLayerId(annotation, drawingLayers)} onChange={event => updateAnnotation(annotation.id, 'layerId', event.target.value)}>{drawingLayers.map(layer => <option key={layer.id} value={layer.id} disabled={layer.locked}>{layer.name}</option>)}</select></td>
                         <td><input disabled={locked} aria-label="Edit annotation label" value={annotation.label} onChange={event => updateAnnotation(annotation.id, 'label', event.target.value)} /></td>
                         <td>{annotation.kind === 'polyline' ? finiteCoord(first.easting) : <input disabled={locked} aria-label="Edit annotation start Easting" type="number" value={first.easting} onChange={event => updateAnnotation(annotation.id, annotation.kind === 'label' ? 'anchor.easting' : 'start.easting', event.target.value)} />}</td>
                         <td>{annotation.kind === 'polyline' ? finiteCoord(first.northing) : <input disabled={locked} aria-label="Edit annotation start Northing" type="number" value={first.northing} onChange={event => updateAnnotation(annotation.id, annotation.kind === 'label' ? 'anchor.northing' : 'start.northing', event.target.value)} />}</td>
@@ -750,7 +828,7 @@ export default function App() {
                         <td>{locked ? <span title="Layer locked">🔒</span> : <button className="icon-button" aria-label={'Delete annotation ' + annotation.label} onClick={() => removeAnnotation(annotation.id)}>×</button>}</td>
                       </tr>
                       {annotation.kind === 'polyline' && <tr className="polyline-edit-row">
-                        <td colSpan="7"><label>Polyline vertices · one Easting,Northing pair per line
+                        <td colSpan="8"><label>Polyline vertices · one Easting,Northing pair per line
                           <textarea disabled={locked} rows="3" defaultValue={annotation.vertices.map(point => point.easting + ',' + point.northing).join('\n')} onBlur={event => updateAnnotation(annotation.id, 'vertices', event.target.value)} />
                         </label></td>
                       </tr>}

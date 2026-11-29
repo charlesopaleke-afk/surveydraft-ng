@@ -83,3 +83,37 @@ test('viewport state is local to the plot and is not included in project storage
   assert.match(app, /buildSurveyPlanPdf\(planModel\)/);
   assert.match(app, /Drag to pan · view only/);
 });
+
+
+test('custom drawing layers can be created, renamed, recoloured and deleted safely', () => {
+  assert.match(app, /createCustomDrawingLayer\(newLayerName, newLayerColor, drawingLayers\)/);
+  assert.match(app, /updateCustomDrawingLayer\(layer\.id, 'name'/);
+  assert.match(app, /updateCustomDrawingLayer\(layer\.id, 'color'/);
+  assert.match(app, /removeCustomDrawingLayer\(layer\.id\)/);
+  assert.match(app, /Built-in drawing layers cannot be deleted/);
+  assert.match(app, /Move or remove the objects in this layer before deleting it/);
+});
+
+test('annotations can be reassigned to any existing unlocked drawing layer', () => {
+  assert.match(app, /Assign annotation layer/);
+  assert.match(app, /updateAnnotation\(annotation\.id, 'layerId'/);
+  assert.match(app, /const targetLayer = drawingLayers\.find\(layer => layer\.id === value\)/);
+  assert.match(app, /targetLayer\.locked/);
+  assert.match(drawing, /export function createCustomDrawingLayer/);
+  assert.match(drawing, /getAnnotationLayerId\(object, layers/);
+});
+
+test('custom layer colours are used in screen plots and vector survey plan exports', () => {
+  assert.match(app, /drawingLineAppearance\(annotation\.category, layer\)/);
+  assert.match(app, /fill=\{layers\.find\(layer => layer\.id === getAnnotationLayerId/);
+  assert.match(plan, /drawingLineAppearance\(annotation\.category, layer\)/);
+  assert.match(plan, /layer\?\.color \?\? COLORS\.ink/);
+});
+
+test('custom layer definitions are retained by IndexedDB project records and JSON backups', () => {
+  assert.match(app, /layers: drawingLayers/);
+  assert.match(projectStore, /layers: normalizeDrawingLayers\(input\.layers\)/);
+  assert.match(projectStore, /schemaVersion: 5/);
+  assert.match(drawing, /const MAX_CUSTOM_LAYERS = 20/);
+  assert.match(drawing, /color: validLayerColor\(layer\.color, '#526d7a'\)/);
+});

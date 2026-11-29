@@ -20,7 +20,7 @@ export function createProjectRecord(input = {}) {
 
   const now = new Date().toISOString();
   return {
-    schemaVersion: 4,
+    schemaVersion: 5,
     id: String(input.id ?? createId()),
     name,
     unit: input.unit === 'ft' ? 'ft' : 'm',

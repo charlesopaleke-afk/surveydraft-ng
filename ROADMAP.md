@@ -35,15 +35,17 @@
 ## Milestone 3 — Plotting studio [PARTIALLY IMPLEMENTED]
 - Coordinate-space SVG rendering and point/segment labels are implemented.
 - Coordinate-anchored roads, proposed roads, adjoining boundaries, reference lines and text labels are implemented.
-- Four default layers group Roads & Access, Adjoining Context, References and Text & Notes.
+- Four built-in layers group Roads & Access, Adjoining Context, References and Text & Notes.
+- Up to 20 custom layers can be created, renamed and assigned a user-selected colour.
 - Layer visibility and edit locks are implemented; hidden annotations are excluded from plot extents and the survey-plan sheet.
+- Objects can be reassigned to any existing unlocked layer. Built-in layers cannot be deleted, and custom layers cannot be deleted while they contain annotations.
 - Road, adjoining-boundary and reference polylines support ordered coordinate input and vertex-list editing.
 - Annotation labels, line endpoints and polyline vertices can be edited or removed; locked layers prevent object edits and deletion.
-- Layer state and polyline data are retained in local projects and JSON backups.
-- Ten app-contract tests check that the layer/polyline UI, project persistence, PDF export and viewport controls are wired to the domain model.
-- Custom layer creation, per-layer styles and direct feature drag-to-edit remain outstanding.\n- Screen-only zoom in/out, fit-to-view and pointer-drag panning are implemented; project coordinates and PDF page scale are unchanged.
+- Layer definitions, colours, visibility, locks and annotation-to-layer assignments are retained in local projects and JSON backups.
+- Screen-only zoom in/out, fit-to-view and pointer-drag panning are implemented; project coordinates and PDF page scale are unchanged.
+- Fourteen app-contract tests check layer, polyline, project persistence, PDF export and viewport wiring.
 
-**Exit:** User can create and edit a coordinate-derived parcel plot with contextual multilayer linework and polylines. Browser-level layer, persistence and viewport testing remains required. The combined Node.js suite defines 51 computation and app-contract tests.
+**Exit:** User can create and edit a coordinate-derived parcel plot with custom styled contextual layers and polylines. Browser-level layer, persistence and viewport testing remains required. The combined Node.js suite defines 61 computation and app-contract tests.
 
 ## Milestone 4 — Layout and vector PDF [PARTIALLY IMPLEMENTED]
 - A4/A3 landscape page model with a double-line border is implemented.

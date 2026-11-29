@@ -200,6 +200,8 @@ test('blank traverse distance or azimuth is rejected instead of becoming zero', 
 
 import {
   createLineAnnotation,
+  createCustomDrawingLayer,
+  drawingLineAppearance,
   createPolylineAnnotation,
   createTextAnnotation,
   validateDrawingObjects,
@@ -297,7 +299,7 @@ test('project snapshot preserves raw points and drawing annotations', () => {
   });
   assert.equal(record.points[0].easting, 100);
   assert.equal(record.annotations[0].start.easting, 90);
-  assert.equal(record.schemaVersion, 4);
+  assert.equal(record.schemaVersion, 5);
 });
 
 test('project backup exports and imports a versioned JSON record', () => {
@@ -481,7 +483,7 @@ test('saved project records retain template and page-placement settings', async 
     planOffsetXmm: 4.5,
     planOffsetYmm: -2
   });
-  assert.equal(record.schemaVersion, 4);
+  assert.equal(record.schemaVersion, 5);
   assert.equal(record.templateId, 'expanded');
   assert.equal(record.planTitle, 'AS-BUILT SURVEY');
   assert.equal(record.includeCoordinateSchedule, false);
@@ -595,8 +597,87 @@ test('project backup retains drawing-layer visibility and lock state', () => {
   });
   const restored = parseProjectBackup(backup);
   const restoredLayers = normalizeDrawingLayers(restored.layers);
-  assert.equal(restored.schemaVersion, 4);
+  assert.equal(restored.schemaVersion, 5);
   assert.equal(restoredLayers.find(layer => layer.id === 'roads').visible, false);
   assert.equal(restoredLayers.find(layer => layer.id === 'roads').locked, true);
   assert.equal(restoredLayers.find(layer => layer.id === 'references').locked, true);
+});
+
+
+test('custom drawing layers are retained and normalized with their visibility, lock and colour', () => {
+  const custom = createCustomDrawingLayer('Drainage', '#2288AA', DEFAULT_DRAWING_LAYERS);
+  const layers = normalizeDrawingLayers([
+    ...DEFAULT_DRAWING_LAYERS,
+    { ...custom, visible: false, locked: true }
+  ]);
+  const restored = layers.find(layer => layer.id === custom.id);
+  assert.equal(restored.name, 'Drainage');
+  assert.equal(restored.color, '#2288aa');
+  assert.equal(restored.visible, false);
+  assert.equal(restored.locked, true);
+  assert.equal(layers.length, DEFAULT_DRAWING_LAYERS.length + 1);
+});
+
+test('custom layer creation rejects blank names, duplicate names and invalid colours', () => {
+  assert.throws(() => createCustomDrawingLayer('   '), /name for the custom drawing layer/);
+  const custom = createCustomDrawingLayer('Utilities', '#336699');
+  assert.throws(() => createCustomDrawingLayer('utilities', '#663399', [...DEFAULT_DRAWING_LAYERS, custom]), /already exists/);
+  assert.throws(() => createCustomDrawingLayer('Utilities', 'blue'), /six-digit hexadecimal/);
+});
+
+test('custom drawing layers can be used for visibility, locking and layer assignment', () => {
+  const custom = createCustomDrawingLayer('Drainage', '#2588aa');
+  const object = createLineAnnotation({
+    id: 'custom-drainage-line', category: 'custom-line', label: 'DRAIN',
+    layerId: custom.id,
+    start: { easting: 0, northing: 0 }, end: { easting: 5, northing: 0 }
+  });
+  const layers = normalizeDrawingLayers([...DEFAULT_DRAWING_LAYERS, { ...custom, visible: false, locked: true }]);
+  assert.equal(validateDrawingObjects([object]).valid, true);
+  assert.equal(getAnnotationLayerId(object, layers), custom.id);
+  assert.equal(getVisibleDrawingObjects([object], layers).length, 0);
+  assert.equal(isDrawingObjectLocked(object, layers), true);
+});
+
+test('custom layer colours override category colours in drawing line appearance', () => {
+  const custom = createCustomDrawingLayer('Utilities', '#aabbcc');
+  const appearance = drawingLineAppearance('road', custom);
+  assert.equal(appearance.color, '#aabbcc');
+  assert.equal(appearance.width, 2.4);
+  assert.equal(drawingLineAppearance('road').color, '#647785');
+});
+
+test('custom layer configuration is retained in project records and JSON backup round trips', () => {
+  const custom = createCustomDrawingLayer('Hydrology', '#2266aa');
+  const record = createProjectRecord({
+    name: 'Custom layer project',
+    points: square,
+    annotations: [],
+    layers: [...DEFAULT_DRAWING_LAYERS, { ...custom, visible: false, locked: true }]
+  });
+  assert.equal(record.schemaVersion, 5);
+  const saved = record.layers.find(layer => layer.id === custom.id);
+  assert.equal(saved.name, 'Hydrology');
+  assert.equal(saved.color, '#2266aa');
+  assert.equal(saved.visible, false);
+  assert.equal(saved.locked, true);
+  const backup = serializeProjectBackup({
+    name: 'Custom layer backup',
+    points: square,
+    annotations: [],
+    layers: [...DEFAULT_DRAWING_LAYERS, custom]
+  });
+  const restored = parseProjectBackup(backup);
+  assert.equal(restored.schemaVersion, 5);
+  assert.equal(restored.layers.find(layer => layer.id === custom.id).color, '#2266aa');
+});
+
+
+test('a project enforces the configured maximum of twenty custom drawing layers', () => {
+  let layers = [...DEFAULT_DRAWING_LAYERS];
+  for (let index = 1; index <= 20; index += 1) {
+    layers = [...layers, createCustomDrawingLayer('Extra ' + index, '#556677', layers)];
+  }
+  assert.equal(normalizeDrawingLayers(layers).filter(layer => layer.id.startsWith('custom-layer-')).length, 20);
+  assert.throws(() => createCustomDrawingLayer('Extra 21', '#556677', layers), /at most 20 custom drawing layers/);
 });

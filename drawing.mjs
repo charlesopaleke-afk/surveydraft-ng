@@ -2,11 +2,13 @@ const LINE_CATEGORIES = new Set(['road', 'proposed-road', 'adjoining-boundary', 
 const LINE_STYLES = new Set(['solid', 'dashed', 'dotted']);
 
 export const DEFAULT_DRAWING_LAYERS = Object.freeze([
-  Object.freeze({ id: 'roads', name: 'Roads & access', visible: true, locked: false }),
-  Object.freeze({ id: 'context', name: 'Adjoining context', visible: true, locked: false }),
-  Object.freeze({ id: 'references', name: 'References', visible: true, locked: false }),
-  Object.freeze({ id: 'notes', name: 'Text & notes', visible: true, locked: false })
+  Object.freeze({ id: 'roads', name: 'Roads & access', visible: true, locked: false, color: null }),
+  Object.freeze({ id: 'context', name: 'Adjoining context', visible: true, locked: false, color: null }),
+  Object.freeze({ id: 'references', name: 'References', visible: true, locked: false, color: null }),
+  Object.freeze({ id: 'notes', name: 'Text & notes', visible: true, locked: false, color: null })
 ]);
+const MAX_CUSTOM_LAYERS = 20;
+const LAYER_COLOR = /^#[0-9a-f]{6}$/i;
 
 function makeId(prefix = 'draw') {
   if (globalThis.crypto?.randomUUID) return prefix + '-' + globalThis.crypto.randomUUID();
@@ -29,24 +31,68 @@ function defaultLayerFor(category, kind = 'line') {
   return 'context';
 }
 
+function validLayerColor(value, fallback = null) {
+  const color = String(value ?? '').trim();
+  return LAYER_COLOR.test(color) ? color.toLowerCase() : fallback;
+}
+
 export function normalizeDrawingLayers(layers) {
-  const source = Array.isArray(layers) && layers.length ? layers : DEFAULT_DRAWING_LAYERS;
+  const source = Array.isArray(layers) ? layers : [];
   const supplied = new Map(source.filter(layer => layer && typeof layer === 'object' && String(layer.id ?? '').trim())
     .map(layer => [String(layer.id), layer]));
-  return DEFAULT_DRAWING_LAYERS.map(fallback => {
+  const normalizedDefaults = DEFAULT_DRAWING_LAYERS.map(fallback => {
     const layer = supplied.get(fallback.id) ?? fallback;
     return {
       id: fallback.id,
-      name: String(layer.name ?? fallback.name).trim() || fallback.name,
+      name: fallback.name,
       visible: layer.visible !== false,
-      locked: layer.locked === true
+      locked: layer.locked === true,
+      color: validLayerColor(layer.color, null)
     };
   });
+  const custom = [];
+  const seen = new Set(DEFAULT_DRAWING_LAYERS.map(layer => layer.id));
+  for (const layer of source) {
+    const id = String(layer?.id ?? '');
+    if (!id.startsWith('custom-layer-') || !/^[a-z0-9-]{12,80}$/i.test(id) || seen.has(id)) continue;
+    const name = String(layer.name ?? '').trim().slice(0, 48);
+    if (!name || custom.length >= MAX_CUSTOM_LAYERS) continue;
+    seen.add(id);
+    custom.push({
+      id,
+      name,
+      visible: layer.visible !== false,
+      locked: layer.locked === true,
+      color: validLayerColor(layer.color, '#526d7a')
+    });
+  }
+  return [...normalizedDefaults, ...custom];
 }
 
-export function getAnnotationLayerId(object) {
+export function createCustomDrawingLayer(name, color = '#526d7a', existingLayers = []) {
+  const normalizedName = String(name ?? '').trim().slice(0, 48);
+  if (!normalizedName) throw new TypeError('Enter a name for the custom drawing layer.');
+  const layers = normalizeDrawingLayers(existingLayers);
+  if (layers.filter(layer => layer.id.startsWith('custom-layer-')).length >= MAX_CUSTOM_LAYERS) {
+    throw new RangeError('A project can have at most ' + MAX_CUSTOM_LAYERS + ' custom drawing layers.');
+  }
+  if (layers.some(layer => layer.name.toLowerCase() === normalizedName.toLowerCase())) {
+    throw new RangeError('A drawing layer with this name already exists.');
+  }
+  const normalizedColor = validLayerColor(color, null);
+  if (!normalizedColor) throw new TypeError('Choose a valid six-digit hexadecimal layer colour.');
+  return {
+    id: makeId('custom-layer'),
+    name: normalizedName,
+    visible: true,
+    locked: false,
+    color: normalizedColor
+  };
+}
+
+export function getAnnotationLayerId(object, layers = DEFAULT_DRAWING_LAYERS) {
   const id = String(object?.layerId ?? '').trim();
-  return DEFAULT_DRAWING_LAYERS.some(layer => layer.id === id)
+  return normalizeDrawingLayers(layers).some(layer => layer.id === id)
     ? id
     : defaultLayerFor(object?.category, object?.kind);
 }
@@ -54,12 +100,12 @@ export function getAnnotationLayerId(object) {
 export function getVisibleDrawingObjects(objects = [], layers = DEFAULT_DRAWING_LAYERS) {
   const normalized = normalizeDrawingLayers(layers);
   const states = new Map(normalized.map(layer => [layer.id, layer]));
-  return objects.filter(object => states.get(getAnnotationLayerId(object))?.visible !== false);
+  return objects.filter(object => states.get(getAnnotationLayerId(object, normalized))?.visible !== false);
 }
 
 export function isDrawingObjectLocked(object, layers = DEFAULT_DRAWING_LAYERS) {
   const normalized = normalizeDrawingLayers(layers);
-  return normalized.find(layer => layer.id === getAnnotationLayerId(object))?.locked === true;
+  return normalized.find(layer => layer.id === getAnnotationLayerId(object, normalized))?.locked === true;
 }
 
 export function parseDrawingVertices(input) {
@@ -171,8 +217,8 @@ export function validateDrawingObjects(objects) {
     if (ids.has(object.id)) errors.push('Duplicate drawing object ID: ' + object.id + '.');
     ids.add(object.id);
     if (!String(object.label ?? '').trim()) errors.push('A drawing annotation has an empty label.');
-    if (object.layerId && !DEFAULT_DRAWING_LAYERS.some(layer => layer.id === object.layerId)) {
-      errors.push(label + ' references an unsupported drawing layer.');
+    if (object.layerId && !/^[a-z0-9_-]{1,80}$/i.test(String(object.layerId))) {
+      errors.push(label + ' references an invalid drawing layer ID.');
     }
 
     if (object.kind === 'label') {
@@ -231,12 +277,14 @@ export function getDrawingCoordinates(objects = []) {
   );
 }
 
-export function drawingLineAppearance(category) {
+export function drawingLineAppearance(category, layer = null) {
+  let appearance;
   switch (category) {
-    case 'road': return { color: '#647785', dash: '9 6', width: 2.4 };
-    case 'proposed-road': return { color: '#c07829', dash: '7 5', width: 2.4 };
-    case 'adjoining-boundary': return { color: '#397a91', dash: '3 4', width: 2 };
-    case 'reference-line': return { color: '#8a69a8', dash: '2 5', width: 1.8 };
-    default: return { color: '#4b6875', dash: '', width: 2 };
+    case 'road': appearance = { color: '#647785', dash: '9 6', width: 2.4 }; break;
+    case 'proposed-road': appearance = { color: '#c07829', dash: '7 5', width: 2.4 }; break;
+    case 'adjoining-boundary': appearance = { color: '#397a91', dash: '3 4', width: 2 }; break;
+    case 'reference-line': appearance = { color: '#8a69a8', dash: '2 5', width: 1.8 }; break;
+    default: appearance = { color: '#4b6875', dash: '', width: 2 };
   }
+  return { ...appearance, color: validLayerColor(layer?.color, appearance.color) };
 }

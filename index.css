@@ -60,3 +60,18 @@
 .plot-viewport-toolbar small{margin-left:auto;font-size:9px;color:#87979d}
 .plot-svg{touch-action:none;user-select:none}
 @media(max-width:760px){.plot-viewport-toolbar{gap:5px;flex-wrap:wrap}.plot-viewport-toolbar small{width:100%;margin-left:0}}
+
+
+/* Custom drawing layer management */
+.drawing-layer-row{grid-template-columns:minmax(110px,1.5fr) auto auto auto auto;min-width:0}
+.drawing-layer-name{display:grid;gap:4px;min-width:0}
+.drawing-layer-name input{width:100%;height:28px;min-width:0;border:1px solid #dce5e8;border-radius:6px;padding:5px 7px;font-size:10px}
+.drawing-layer-row>input[type=color]{width:30px;height:25px;padding:2px;border:1px solid #dce5e8;border-radius:5px;background:#fff}
+.custom-layer-form{display:grid;grid-template-columns:minmax(160px,1fr) 90px auto;align-items:end;gap:10px;padding:0 14px 13px}
+.custom-layer-form label{display:grid;gap:5px;font-size:10px;font-weight:700;color:#607681}
+.custom-layer-form input:not([type=color]){height:34px;min-width:0;border:1px solid #dce5e8;border-radius:7px;padding:7px 9px;font-size:11px}
+.custom-layer-form input[type=color]{width:42px;height:34px;padding:2px;border:1px solid #dce5e8;border-radius:6px;background:#fff}
+.custom-layer-form .button{height:34px;white-space:nowrap}
+.annotation-table select{min-width:110px;max-width:160px;height:30px;border:1px solid #dce5e8;border-radius:6px;padding:4px 6px;background:#fff;color:#35505d;font-size:10px}
+.annotation-table select:disabled{background:#f0f3f4;color:#8b9aa0}
+@media(max-width:760px){.drawing-layer-row{grid-template-columns:1fr auto auto;gap:6px}.drawing-layer-row>input[type=color]{grid-column:2;grid-row:1}.drawing-layer-row label{font-size:8px}.custom-layer-form{grid-template-columns:1fr 70px}.custom-layer-form .button{grid-column:1/-1}.annotation-table select{min-width:90px}}

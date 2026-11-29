@@ -35,7 +35,7 @@
 - [x] Polyline vertex lists can be edited by replacing ordered Easting,Northing coordinate pairs.
 - [x] Layer visibility and lock states are preserved in local projects and JSON backups.
 - [x] Static app-contract checks confirm the React controls are wired to layer, polyline, project persistence and PDF export functions.
-- [ ] Custom layer creation, per-layer styling and interactive drag-to-edit remain outstanding.
+- [x] Up to 20 custom layers can be created, renamed and assigned a six-digit hexadecimal colour. Their colours are applied to screen drawings and vector survey-plan exports; the domain model enforces the layer limit.\n- [x] Annotation objects can be reassigned to any existing unlocked layer. Built-in layers are protected from deletion; custom layers cannot be deleted while they contain assigned annotations.\n- [ ] Direct feature drag-to-edit remains outstanding.
 - [x] Screen-only zoom in/out, fit-to-view and pointer-drag panning are implemented; survey coordinates and PDF page scale remain unchanged.
 
 ## E. Layout

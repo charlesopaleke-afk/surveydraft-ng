@@ -17,7 +17,7 @@ The goal is to reduce repetitive drafting work: import coordinates, validate the
 - Development roadmap: `ROADMAP.md`
 - Product decisions: `DECISIONS.md`
 - Geometry and traverse computation modules: implemented in `geometry.mjs` and `traverse.mjs`
-- Automated checks: 41 computation/drawing tests in `computation.test.mjs` and 7 React app-contract tests in `app-contract.test.mjs` (51 total). Run `npm test`; independent survey benchmark review remains outstanding.
+- Automated checks: 47 computation/drawing tests in `computation.test.mjs` and 14 React app-contract tests in `app-contract.test.mjs` (61 total). Run `npm test`; independent survey benchmark review remains outstanding.
 - PWA user interface: initial coordinate-entry and plotting workspace implemented
 - A4/A3 landscape sheet preview and vector PDF renderer implemented; independent physical-scale validation and licensed-surveyor template review remain outstanding
 - Cloudflare resources: planned, not yet provisioned or connected
@@ -49,10 +49,10 @@ The earlier UI prototype is a proof of concept, not the production computation o
 - Editable coordinate rows and segment report.
 - PWA shell and responsive plotting workspace.
 - A4/A3 landscape plan-sheet model, three title-block profiles, optional coordinate schedules, millimetre page placement controls, configurable title details, SVG preview and vector PDF export.
-- Roads/access, adjoining context, references and notes are grouped into four layers with visibility and edit locks.
-- Road, adjoining-boundary and reference polylines can be entered and edited as ordered coordinate pairs.
+- Four built-in layers group Roads & Access, Adjoining Context, References and Text & Notes. Up to 20 custom layers can be created, renamed and coloured; annotations can be reassigned between unlocked layers.
+- Road, adjoining-boundary and reference polylines can be entered and edited as ordered coordinate pairs.\n- The plotting view supports zoom in/out, fit-to-view and pointer-drag panning without changing survey coordinates or PDF page scale.
 
-Basic A4/A3 sheet profiles, optional coordinate schedules, millimetre page placement offsets, four visibility/lock drawing layers, multi-vertex contextual polylines and vector PDF export are implemented. Independent PDF print-measurement validation and cloud synchronization remain outstanding.
+Basic A4/A3 sheet profiles, optional coordinate schedules, millimetre page placement offsets, four built-in plus up to 20 custom styled drawing layers, multi-vertex contextual polylines, screen pan/zoom and vector PDF export are implemented. Independent PDF print-measurement validation and cloud synchronization remain outstanding.
 
 Advanced traverse closure, Bowditch and Transit adjustments, verified coordinate transformations, CAD/DXF export, cloud sync and team collaboration are planned for later milestones. Raw field coordinates must remain preserved; adjustment must be a separate, explicit and auditable operation.
 
