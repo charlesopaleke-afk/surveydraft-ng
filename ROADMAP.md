@@ -47,7 +47,7 @@
 - Screen-only zoom in/out, fit-to-view and pointer-drag panning are implemented; project coordinates and PDF page scale are unchanged.
 - Twenty-eight app-contract tests cover layer/polyline editing, coordinate conversion, edit-mode isolation, project persistence, PDF export and viewport wiring.
 
-**Exit:** User can create and directly edit contextual linework independently from surveyed parcel coordinates. Browser-level pointer interactions, touch behaviour, persistence and printed PDF validation remain required. The combined Node.js suite defines 77 computation and app-contract tests.
+**Exit:** User can create and directly edit contextual linework independently from surveyed parcel coordinates. Browser-level pointer interactions, touch behaviour, persistence and printed PDF validation remain required. The combined Node.js suite defines 78 computation and app-contract tests.
 
 ## Milestone 4 — Layout and vector PDF [PARTIALLY IMPLEMENTED]
 - A4/A3 landscape page model with a double-line border is implemented.

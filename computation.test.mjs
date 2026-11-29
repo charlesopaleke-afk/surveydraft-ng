@@ -712,3 +712,62 @@ test('screen-to-coordinate conversion rejects invalid or zero-size drawing views
     width: 760, height: 510, centerE: 0, centerN: 0, scale: -1
   }), /must be greater than zero/);
 });
+
+test('auto-saving an existing project preserves its original creation timestamp', async () => {
+  const { saveProject } = await import('./project-store.mjs');
+  const originalIndexedDB = globalThis.indexedDB;
+  const records = new Map();
+  const database = {
+    objectStoreNames: { contains: () => true },
+    close() {},
+    transaction() {
+      const transaction = { oncomplete: null, onerror: null, onabort: null };
+      const store = {
+        get(id) {
+          const request = { result: structuredClone(records.get(id)) };
+          queueMicrotask(() => transaction.oncomplete?.());
+          return request;
+        },
+        put(record) {
+          const request = { result: record.id };
+          queueMicrotask(() => {
+            records.set(record.id, structuredClone(record));
+            transaction.oncomplete?.();
+          });
+          return request;
+        }
+      };
+      transaction.objectStore = () => store;
+      return transaction;
+    }
+  };
+  globalThis.indexedDB = {
+    open() {
+      const request = {};
+      queueMicrotask(() => {
+        request.result = database;
+        request.onsuccess?.();
+      });
+      return request;
+    }
+  };
+  try {
+    const first = await saveProject({
+      id: 'autosave-created-at-test',
+      name: 'Auto-save timestamp test',
+      points: [],
+      annotations: []
+    });
+    const second = await saveProject({
+      id: 'autosave-created-at-test',
+      name: 'Auto-save timestamp test updated',
+      points: [],
+      annotations: []
+    });
+    assert.equal(second.createdAt, first.createdAt);
+    assert.equal(second.name, 'Auto-save timestamp test updated');
+  } finally {
+    if (originalIndexedDB === undefined) delete globalThis.indexedDB;
+    else globalThis.indexedDB = originalIndexedDB;
+  }
+});

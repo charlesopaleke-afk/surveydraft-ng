@@ -114,6 +114,10 @@ function runTransaction(mode, operation) {
 
 export async function saveProject(input) {
   const record = createProjectRecord(input);
+  if (!input.createdAt) {
+    const existing = await runTransaction('readonly', store => store.get(record.id));
+    if (existing?.createdAt) record.createdAt = existing.createdAt;
+  }
   await runTransaction('readwrite', store => store.put(record));
   return record;
 }
