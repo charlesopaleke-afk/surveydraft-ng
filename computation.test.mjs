@@ -197,3 +197,116 @@ test('blank traverse distance or azimuth is rejected instead of becoming zero', 
     { id: '3', distance: 10, azimuthDegrees: 180 }
   ]), /missing distance or azimuth/);
 });
+
+import {
+  createLineAnnotation,
+  createTextAnnotation,
+  validateDrawingObjects,
+  getDrawingCoordinates
+} from './drawing.mjs';
+import {
+  createProjectRecord,
+  serializeProjectBackup,
+  parseProjectBackup
+} from './project-store.mjs';
+
+test('road and adjoining-boundary annotations preserve coordinate endpoints', () => {
+  const road = createLineAnnotation({
+    id: 'road-1',
+    category: 'road',
+    label: 'EXISTING ROAD',
+    start: { easting: 500000, northing: 760000 },
+    end: { easting: 500050, northing: 760000 },
+    lineStyle: 'dashed'
+  });
+  const boundary = createLineAnnotation({
+    id: 'boundary-1',
+    category: 'adjoining-boundary',
+    label: 'ADJOINING PROPERTY',
+    start: { easting: 500050, northing: 760000 },
+    end: { easting: 500050, northing: 760040 }
+  });
+  assert.equal(road.kind, 'line');
+  assert.equal(road.start.easting, 500000);
+  assert.equal(boundary.category, 'adjoining-boundary');
+  assert.equal(validateDrawingObjects([road, boundary]).valid, true);
+});
+
+test('text annotation requires a non-empty label and finite anchor coordinates', () => {
+  const label = createTextAnnotation({
+    id: 'label-1',
+    label: 'ACCESS ROAD',
+    anchor: { easting: 500012, northing: 760006 }
+  });
+  assert.equal(label.kind, 'label');
+  assert.equal(validateDrawingObjects([label]).valid, true);
+  assert.throws(() => createTextAnnotation({
+    label: ' ',
+    anchor: { easting: 1, northing: 1 }
+  }), /label is required/);
+});
+
+test('zero-length and malformed drawing lines are rejected', () => {
+  assert.throws(() => createLineAnnotation({
+    category: 'road',
+    label: 'ROAD',
+    start: { easting: 10, northing: 20 },
+    end: { easting: 10, northing: 20 }
+  }), /distinct endpoints/);
+  assert.throws(() => createLineAnnotation({
+    category: 'road',
+    label: 'ROAD',
+    start: { easting: '', northing: 20 },
+    end: { easting: 30, northing: 20 }
+  }), /Start Easting is required/);
+});
+
+test('drawing coordinate collection returns endpoints and text anchors', () => {
+  const line = createLineAnnotation({
+    id: 'l1', category: 'road', label: 'Road',
+    start: { easting: 1, northing: 2 },
+    end: { easting: 3, northing: 4 }
+  });
+  const label = createTextAnnotation({
+    id: 't1', label: 'Gate',
+    anchor: { easting: 5, northing: 6 }
+  });
+  assert.equal(getDrawingCoordinates([line, label]).length, 3);
+});
+
+test('project snapshot preserves raw points and drawing annotations', () => {
+  const sourcePoints = [{ id: 'P1', easting: 100, northing: 200 }];
+  const annotations = [createLineAnnotation({
+    id: 'road-1', category: 'road', label: 'Existing Road',
+    start: { easting: 90, northing: 190 },
+    end: { easting: 120, northing: 190 }
+  })];
+  const record = createProjectRecord({
+    name: 'Test survey',
+    unit: 'm',
+    crs: 'UTM Zone 31N',
+    crsConfirmed: true,
+    points: sourcePoints,
+    annotations
+  });
+  assert.equal(record.points[0].easting, 100);
+  assert.equal(record.annotations[0].start.easting, 90);
+  assert.equal(record.schemaVersion, 1);
+});
+
+test('project backup exports and imports a versioned JSON record', () => {
+  const backup = serializeProjectBackup({
+    id: 'test-project-1',
+    name: 'Backup survey',
+    unit: 'm',
+    crs: 'UTM Zone 31N',
+    crsConfirmed: true,
+    points: [{ id: '1', easting: 10, northing: 20 }],
+    annotations: []
+  });
+  const restored = parseProjectBackup(backup);
+  assert.equal(restored.id, 'test-project-1');
+  assert.equal(restored.name, 'Backup survey');
+  assert.equal(restored.points[0].northing, 20);
+  assert.throws(() => parseProjectBackup('{"name":"wrong"}'), /not a supported/);
+});
