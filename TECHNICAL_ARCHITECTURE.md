@@ -2,7 +2,7 @@
 
 ## 1. Proposed stack
 
-- React + TypeScript + Vite frontend.
+- React + JavaScript ES modules + Vite frontend (current implementation; TypeScript migration is not part of the current MVP).
 - Installable PWA with service worker and web manifest.
 - Cloudflare Workers with Workers Static Assets for frontend hosting and API routes.
 - Cloudflare D1 for structured cloud project data when accounts and synchronization are introduced.
@@ -209,9 +209,9 @@ MVP:
 - Installable manifest and service worker.
 - IndexedDB for projects, coordinates, drawing objects and computation results.
 - PWA application shell and responsive plotting workspace are implemented.
-- Coordinate input and computation functions are implemented as root-level modules.
-- Automated Node.js tests are defined at the repository root.
-- Offline project read/write and JSON project backup are still to be implemented.
+- Coordinate input, geometry, traverse, drawing annotations and survey-plan layout functions are implemented as root-level modules.
+- Automated Node.js tests are defined at the repository root; the production build command runs them before Vite.
+- Local IndexedDB project read/write and versioned JSON backup export/restore are implemented in the browser workspace. Browser-level offline and recovery testing remains required.
 - No mandatory account for local-only mode.
 
 Cloud phase:
@@ -243,8 +243,8 @@ Before wiring resources, inspect the active Cloudflare account and select/create
 
 ## 11. Quality gates
 
-- Strict TypeScript.
-- Unit tests for numeric algorithms and unit handling.
+- Syntax/build validation through the Vite production build.
+- Node.js unit tests for numeric algorithms, unit handling and survey-plan layout.
 - Golden tests for area, distance and bearing.
 - Property/invariant tests where useful.
 - Independent benchmark fixtures reviewed by a licensed surveyor.
