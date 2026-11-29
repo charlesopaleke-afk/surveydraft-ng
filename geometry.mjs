@@ -1,0 +1,341 @@
+export class GeometryValidationError extends Error {
+  constructor(errors) {
+    super(errors.join('; '));
+    this.name = 'GeometryValidationError';
+    this.errors = errors;
+  }
+}
+
+export function normalizePolygonPoints(points, tolerance = 1e-9) {
+  const normalized = points.map((point, index) => ({
+    id: String(point.id ?? index + 1),
+    easting: Number(point.easting),
+    northing: Number(point.northing),
+    beaconId: point.beaconId ? String(point.beaconId) : ''
+  }));
+
+  if (normalized.length > 1) {
+    const first = normalized[0];
+    const last = normalized[normalized.length - 1];
+    if (
+      Math.abs(first.easting - last.easting) <= tolerance &&
+      Math.abs(first.northing - last.northing) <= tolerance
+    ) {
+      normalized.pop();
+    }
+  }
+  return normalized;
+}
+
+export function validateCoordinatePoints(points, tolerance = 1e-9) {
+  const errors = [];
+  const warnings = [];
+  if (!Array.isArray(points)) {
+    return { valid: false, errors: ['Coordinate data must be an array.'], warnings };
+  }
+
+  if (points.length < 3) {
+    errors.push('At least three coordinate rows are required.');
+  }
+
+  const ids = new Set();
+  points.forEach((point, index) => {
+    const label = point?.id ? String(point.id) : String(index + 1);
+    if (!Number.isFinite(Number(point?.easting)) || !Number.isFinite(Number(point?.northing))) {
+      errors.push('Point ' + label + ' has a missing or non-numeric Easting/Northing value.');
+    }
+    if (ids.has(label)) errors.push('Duplicate point identifier: ' + label + '.');
+    ids.add(label);
+  });
+
+  const finite = points.filter(point =>
+    Number.isFinite(Number(point?.easting)) && Number.isFinite(Number(point?.northing))
+  );
+  const ring = normalizePolygonPoints(finite, tolerance);
+  if (ring.length < 3) errors.push('At least three distinct vertices are required.');
+
+  for (let i = 0; i < ring.length; i += 1) {
+    const a = ring[i];
+    const b = ring[(i + 1) % ring.length];
+    if (Math.hypot(b.easting - a.easting, b.northing - a.northing) <= tolerance) {
+      errors.push('Zero-length boundary segment at point ' + a.id + '.');
+    }
+  }
+
+  const seenCoordinates = new Map();
+  ring.forEach(point => {
+    const key = point.easting.toPrecision(14) + ':' + point.northing.toPrecision(14);
+    if (seenCoordinates.has(key)) {
+      warnings.push('Coincident coordinate values found at points ' + seenCoordinates.get(key) + ' and ' + point.id + '.');
+    } else {
+      seenCoordinates.set(key, point.id);
+    }
+  });
+
+  return { valid: errors.length === 0, errors, warnings, normalizedPoints: ring };
+}
+
+export function calculateSegment(from, to) {
+  const deltaE = Number(to.easting) - Number(from.easting);
+  const deltaN = Number(to.northing) - Number(from.northing);
+  if (!Number.isFinite(deltaE) || !Number.isFinite(deltaN)) {
+    throw new TypeError('Segment coordinates must be finite numbers.');
+  }
+
+  const distance = Math.hypot(deltaE, deltaN);
+  if (distance === 0) {
+    throw new RangeError('A zero-length segment has no defined bearing.');
+  }
+
+  const azimuthDegrees = normalizeDegrees(Math.atan2(deltaE, deltaN) * 180 / Math.PI);
+  return {
+    fromId: String(from.id ?? ''),
+    toId: String(to.id ?? ''),
+    deltaE,
+    deltaN,
+    distance,
+    azimuthDegrees,
+    quadrantBearing: azimuthToQuadrantBearing(azimuthDegrees)
+  };
+}
+
+export function normalizeDegrees(degrees) {
+  return ((degrees % 360) + 360) % 360;
+}
+
+export function formatDms(degrees, secondsDecimals = 1) {
+  const normalized = normalizeDegrees(degrees);
+  let wholeDegrees = Math.floor(normalized);
+  const minuteValue = (normalized - wholeDegrees) * 60;
+  let minutes = Math.floor(minuteValue);
+  let seconds = (minuteValue - minutes) * 60;
+  const scale = 10 ** secondsDecimals;
+  seconds = Math.round(seconds * scale) / scale;
+
+  if (seconds >= 60) {
+    seconds = 0;
+    minutes += 1;
+  }
+  if (minutes >= 60) {
+    minutes = 0;
+    wholeDegrees += 1;
+  }
+  if (wholeDegrees >= 360) wholeDegrees = 0;
+
+  return {
+    degrees: wholeDegrees,
+    minutes,
+    seconds,
+    text: wholeDegrees + '° ' + String(minutes).padStart(2, '0') + '′ ' +
+      seconds.toFixed(secondsDecimals).padStart(secondsDecimals ? 4 : 2, '0') + '″'
+  };
+}
+
+export function azimuthToQuadrantBearing(azimuthDegrees) {
+  const azimuth = normalizeDegrees(azimuthDegrees);
+  const epsilon = 1e-10;
+  if (Math.abs(azimuth) <= epsilon || Math.abs(azimuth - 360) <= epsilon) return 'N';
+  if (Math.abs(azimuth - 90) <= epsilon) return 'E';
+  if (Math.abs(azimuth - 180) <= epsilon) return 'S';
+  if (Math.abs(azimuth - 270) <= epsilon) return 'W';
+
+  if (azimuth < 90) return 'N ' + formatDms(azimuth).text + ' E';
+  if (azimuth < 180) return 'S ' + formatDms(180 - azimuth).text + ' E';
+  if (azimuth < 270) return 'S ' + formatDms(azimuth - 180).text + ' W';
+  return 'N ' + formatDms(360 - azimuth).text + ' W';
+}
+
+function cross(a, b, c) {
+  return (b.easting - a.easting) * (c.northing - a.northing) -
+    (b.northing - a.northing) * (c.easting - a.easting);
+}
+
+function onSegment(a, b, p, epsilon) {
+  return Math.abs(cross(a, b, p)) <= epsilon &&
+    p.easting >= Math.min(a.easting, b.easting) - epsilon &&
+    p.easting <= Math.max(a.easting, b.easting) + epsilon &&
+    p.northing >= Math.min(a.northing, b.northing) - epsilon &&
+    p.northing <= Math.max(a.northing, b.northing) + epsilon;
+}
+
+function segmentsIntersect(a, b, c, d, epsilon) {
+  const o1 = cross(a, b, c);
+  const o2 = cross(a, b, d);
+  const o3 = cross(c, d, a);
+  const o4 = cross(c, d, b);
+  const s1 = Math.abs(o1) <= epsilon ? 0 : Math.sign(o1);
+  const s2 = Math.abs(o2) <= epsilon ? 0 : Math.sign(o2);
+  const s3 = Math.abs(o3) <= epsilon ? 0 : Math.sign(o3);
+  const s4 = Math.abs(o4) <= epsilon ? 0 : Math.sign(o4);
+
+  if (s1 * s2 < 0 && s3 * s4 < 0) return true;
+  if (s1 === 0 && onSegment(a, b, c, epsilon)) return true;
+  if (s2 === 0 && onSegment(a, b, d, epsilon)) return true;
+  if (s3 === 0 && onSegment(c, d, a, epsilon)) return true;
+  if (s4 === 0 && onSegment(c, d, b, epsilon)) return true;
+  return false;
+}
+
+export function findSelfIntersections(points, tolerance = 1e-9) {
+  const ring = normalizePolygonPoints(points, tolerance);
+  const intersections = [];
+  if (ring.length < 4) return intersections;
+
+  const extentE = Math.max(...ring.map(point => point.easting)) - Math.min(...ring.map(point => point.easting));
+  const extentN = Math.max(...ring.map(point => point.northing)) - Math.min(...ring.map(point => point.northing));
+  const epsilon = tolerance * Math.max(1, extentE, extentN);
+
+  for (let i = 0; i < ring.length; i += 1) {
+    const a = ring[i];
+    const b = ring[(i + 1) % ring.length];
+    for (let j = i + 1; j < ring.length; j += 1) {
+      const adjacent = j === i || j === i + 1 || (i === 0 && j === ring.length - 1);
+      if (adjacent) continue;
+      const c = ring[j];
+      const d = ring[(j + 1) % ring.length];
+      if (segmentsIntersect(a, b, c, d, epsilon)) {
+        intersections.push({ segmentA: i, segmentB: j, pointA: a.id, pointB: c.id });
+      }
+    }
+  }
+  return intersections;
+}
+
+export function calculatePolygon(points, options = {}) {
+  const tolerance = options.tolerance ?? 1e-9;
+  const unit = options.unit ?? 'm';
+  if (!['m', 'ft'].includes(unit)) {
+    throw new RangeError('Supported planar coordinate units are metres (m) and feet (ft).');
+  }
+
+  const validation = validateCoordinatePoints(points, tolerance);
+  if (!validation.valid) throw new GeometryValidationError(validation.errors);
+
+  const ring = validation.normalizedPoints;
+  const intersections = findSelfIntersections(ring, tolerance);
+  if (intersections.length) {
+    throw new GeometryValidationError(
+      intersections.map(item => 'Boundary self-intersection between segments ' +
+        (item.segmentA + 1) + ' and ' + (item.segmentB + 1) + '.')
+    );
+  }
+
+  let twiceSignedArea = 0;
+  let perimeter = 0;
+  const segments = [];
+
+  for (let i = 0; i < ring.length; i += 1) {
+    const from = ring[i];
+    const to = ring[(i + 1) % ring.length];
+    twiceSignedArea += from.easting * to.northing - to.easting * from.northing;
+    const segment = calculateSegment(from, to);
+    perimeter += segment.distance;
+    segments.push(segment);
+  }
+
+  const signedArea = twiceSignedArea / 2;
+  const area = Math.abs(signedArea);
+  const extentE = Math.max(...ring.map(point => point.easting)) - Math.min(...ring.map(point => point.easting));
+  const extentN = Math.max(...ring.map(point => point.northing)) - Math.min(...ring.map(point => point.northing));
+  const areaTolerance = tolerance * Math.max(1, extentE * extentN);
+  if (area <= areaTolerance) {
+    throw new GeometryValidationError(['Polygon area is zero or below the configured tolerance.']);
+  }
+
+  return {
+    points: ring,
+    segments,
+    signedArea,
+    area,
+    perimeter,
+    orientation: signedArea > 0 ? 'counterclockwise' : 'clockwise',
+    linearUnit: unit,
+    areaUnit: unit === 'm' ? 'm²' : 'ft²',
+    extent: {
+      minEasting: Math.min(...ring.map(point => point.easting)),
+      maxEasting: Math.max(...ring.map(point => point.easting)),
+      minNorthing: Math.min(...ring.map(point => point.northing)),
+      maxNorthing: Math.max(...ring.map(point => point.northing))
+    },
+    warnings: validation.warnings
+  };
+}
+
+function parseCsvLine(line, delimiter) {
+  const values = [];
+  let value = '';
+  let quoted = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const character = line[i];
+    if (character === '"') {
+      if (quoted && line[i + 1] === '"') {
+        value += '"';
+        i += 1;
+      } else {
+        quoted = !quoted;
+      }
+    } else if (character === delimiter && !quoted) {
+      values.push(value.trim());
+      value = '';
+    } else {
+      value += character;
+    }
+  }
+  values.push(value.trim());
+  return values;
+}
+
+export function parseCoordinateCsv(text) {
+  const lines = String(text ?? '').replace(/^\uFEFF/, '').split(/\r?\n/).filter(line => line.trim());
+  if (!lines.length) return { points: [], errors: ['The selected file is empty.'] };
+
+  const firstLine = lines[0];
+  const delimiterCandidates = [',', ';', '\t'];
+  const delimiter = delimiterCandidates.sort((a, b) =>
+    parseCsvLine(firstLine, b).length - parseCsvLine(firstLine, a).length
+  )[0];
+
+  const rows = lines.map(line => parseCsvLine(line, delimiter));
+  const normalizedHeader = rows[0].map(value => value.toLowerCase().replace(/[^a-z0-9]/g, ''));
+  const headerAliases = {
+    id: ['point', 'pointid', 'id', 'station', 'name'],
+    easting: ['easting', 'east', 'x', 'e'],
+    northing: ['northing', 'north', 'y', 'n'],
+    beaconId: ['beacon', 'beaconid', 'monument', 'monumentid']
+  };
+  const hasHeader = normalizedHeader.some(value =>
+    Object.values(headerAliases).some(aliases => aliases.includes(value))
+  );
+
+  const columns = { id: 0, easting: 1, northing: 2, beaconId: 3 };
+  if (hasHeader) {
+    for (const [field, aliases] of Object.entries(headerAliases)) {
+      const index = normalizedHeader.findIndex(value => aliases.includes(value));
+      if (index >= 0) columns[field] = index;
+    }
+  }
+
+  const dataRows = hasHeader ? rows.slice(1) : rows;
+  const points = [];
+  const errors = [];
+  dataRows.forEach((row, index) => {
+    const rowNumber = index + (hasHeader ? 2 : 1);
+    const eastingText = row[columns.easting] ?? '';
+    const northingText = row[columns.northing] ?? '';
+    const easting = Number(eastingText);
+    const northing = Number(northingText);
+    if (!eastingText || !northingText || !Number.isFinite(easting) || !Number.isFinite(northing)) {
+      errors.push('Row ' + rowNumber + ' skipped: Easting/Northing is missing or invalid.');
+      return;
+    }
+    points.push({
+      id: row[columns.id] || String(points.length + 1),
+      easting,
+      northing,
+      beaconId: row[columns.beaconId] || ''
+    });
+  });
+
+  if (points.length < 3) errors.push('At least three valid coordinate rows are required to plot a parcel.');
+  return { points, errors, delimiter };
+}

@@ -1,0 +1,327 @@
+import { useMemo, useRef, useState } from 'react';
+import {
+  calculatePolygon,
+  parseCoordinateCsv,
+  validateCoordinatePoints,
+  formatDms
+} from './geometry.mjs';
+import { calculateTraverse, adjustTraverse } from './traverse.mjs';
+
+const SAMPLE_POINTS = [
+  { id: '1', easting: 500000, northing: 760250, beaconId: 'BM-01' },
+  { id: '2', easting: 500016.5, northing: 760250, beaconId: 'BM-02' },
+  { id: '3', easting: 500017, northing: 760220, beaconId: 'BM-03' },
+  { id: '4', easting: 500000.5, northing: 760220, beaconId: 'BM-04' }
+];
+
+const SAMPLE_TRAVERSE = [
+  { id: '1', distance: 10, azimuthDegrees: 0 },
+  { id: '2', distance: 10, azimuthDegrees: 90 },
+  { id: '3', distance: 10, azimuthDegrees: 180 },
+  { id: '4', distance: 10, azimuthDegrees: 270 }
+];
+
+function fmt(value, digits = 3) {
+  return Number(value).toLocaleString('en-NG', {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits
+  });
+}
+
+function escapeText(value) {
+  return String(value).replace(/[&<>"']/g, character => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  }[character]));
+}
+
+function Plot({ points, result }) {
+  const width = 760;
+  const height = 510;
+  const pad = 78;
+
+  if (!result || result.points.length < 3) {
+    return <div className="plot-empty">Add at least three valid coordinate points to see the parcel plot.</div>;
+  }
+
+  const extent = result.extent;
+  const spanE = Math.max(extent.maxEasting - extent.minEasting, 0.001);
+  const spanN = Math.max(extent.maxNorthing - extent.minNorthing, 0.001);
+  const scale = Math.min((width - pad * 2) / spanE, (height - pad * 2) / spanN);
+  const centerE = (extent.minEasting + extent.maxEasting) / 2;
+  const centerN = (extent.minNorthing + extent.maxNorthing) / 2;
+  const coords = result.points.map(point => ({
+    x: width / 2 + (point.easting - centerE) * scale,
+    y: height / 2 - (point.northing - centerN) * scale
+  }));
+
+  return (
+    <svg className="plot-svg" viewBox={'0 0 ' + width + ' ' + height} role="img" aria-label="Parcel boundary plotted from Easting and Northing coordinates">
+      <defs>
+        <pattern id="plot-grid" width="28" height="28" patternUnits="userSpaceOnUse">
+          <path d="M 28 0 L 0 0 0 28" fill="none" stroke="#e8eef0" strokeWidth="1" />
+        </pattern>
+      </defs>
+      <rect width={width} height={height} fill="#fbfcfc" />
+      <rect width={width} height={height} fill="url(#plot-grid)" />
+      <polygon
+        points={coords.map(point => point.x + ',' + point.y).join(' ')}
+        fill="#e3f1e9"
+        stroke="#237b53"
+        strokeWidth="2.8"
+        strokeLinejoin="round"
+      />
+      {coords.map((point, index) => {
+        const next = coords[(index + 1) % coords.length];
+        const segment = result.segments[index];
+        return (
+          <g key={result.points[index].id}>
+            <circle cx={point.x} cy={point.y} r="5" fill="#1f7650" stroke="#fff" strokeWidth="2" />
+            <text x={point.x + 10} y={point.y - 10} className="point-label">P{result.points[index].id}</text>
+            <text x={(point.x + next.x) / 2} y={(point.y + next.y) / 2 - 9} className="segment-label">
+              {fmt(segment.distance, 2)} m
+            </text>
+          </g>
+        );
+      })}
+      <g transform="translate(690 54)">
+        <text x="0" y="-13" textAnchor="middle" className="north-letter">N</text>
+        <path d="M0 -7 L-10 18 L0 12 L10 18 Z" fill="#183847" />
+        <path d="M0 12 L0 28" stroke="#183847" strokeWidth="2" />
+      </g>
+      <text x="22" y="height - 18" className="plot-note">Grid-coordinate preview · not a certified plan</text>
+    </svg>
+  );
+}
+
+export default function App() {
+  const [points, setPoints] = useState(SAMPLE_POINTS);
+  const [unit, setUnit] = useState('m');
+  const [crs, setCrs] = useState('UTM Zone 31N');
+  const [crsConfirmed, setCrsConfirmed] = useState(false);
+  const [activeTab, setActiveTab] = useState('parcel');
+  const [projectName, setProjectName] = useState('Untitled survey project');
+  const [message, setMessage] = useState('Sample coordinates loaded. Replace them with field data before using this workspace.');
+  const [importErrors, setImportErrors] = useState([]);
+  const [traverseSides, setTraverseSides] = useState(SAMPLE_TRAVERSE);
+  const [adjustmentMethod, setAdjustmentMethod] = useState('bowditch');
+  const [traverseResult, setTraverseResult] = useState(null);
+  const [traverseError, setTraverseError] = useState('');
+  const fileInput = useRef(null);
+
+  const validation = useMemo(() => validateCoordinatePoints(points), [points]);
+  const polygonResult = useMemo(() => {
+    if (!validation.valid) return null;
+    try {
+      return calculatePolygon(points, { unit });
+    } catch {
+      return null;
+    }
+  }, [points, unit, validation.valid]);
+
+  const updatePoint = (index, field, value) => {
+    setPoints(current => current.map((point, pointIndex) =>
+      pointIndex === index
+        ? { ...point, [field]: field === 'id' || field === 'beaconId' ? value : value === '' ? '' : Number(value) }
+        : point
+    ));
+  };
+
+  const addPoint = () => {
+    const last = points[points.length - 1];
+    setPoints(current => [...current, {
+      id: String(current.length + 1),
+      easting: last && Number.isFinite(Number(last.easting)) ? Number(last.easting) + 10 : 0,
+      northing: last && Number.isFinite(Number(last.northing)) ? Number(last.northing) : 0,
+      beaconId: ''
+    }]);
+    setMessage('New point added. Enter its field coordinates.');
+  };
+
+  const importFile = async event => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    try {
+      const parsed = parseCoordinateCsv(await file.text());
+      setImportErrors(parsed.errors);
+      if (parsed.points.length >= 3) {
+        setPoints(parsed.points);
+        setMessage('Imported ' + parsed.points.length + ' coordinate points from ' + file.name + '.');
+      } else {
+        setMessage('Import did not contain enough valid coordinate rows. Existing points were kept.');
+      }
+    } catch (error) {
+      setMessage('Could not read file: ' + error.message);
+    } finally {
+      event.target.value = '';
+    }
+  };
+
+  const runTraverse = () => {
+    try {
+      const result = calculateTraverse(traverseSides);
+      const adjusted = adjustTraverse(traverseSides, adjustmentMethod);
+      setTraverseResult(adjusted);
+      setTraverseError('');
+      setMessage(
+        'Traverse computed. Linear misclosure: ' + fmt(result.linearMisclosure, 4) +
+        ' ' + unit + '. Adjusted coordinates are a separate result; raw observations remain unchanged.'
+      );
+    } catch (error) {
+      setTraverseResult(null);
+      setTraverseError(error.message);
+    }
+  };
+
+  const updateTraverseSide = (index, field, value) => {
+    setTraverseSides(current => current.map((side, sideIndex) =>
+      sideIndex === index
+        ? { ...side, [field]: value === '' ? '' : Number(value) }
+        : side
+    ));
+  };
+
+  const summary = polygonResult;
+  const segments = summary?.segments ?? [];
+
+  return (
+    <div className="app-shell">
+      <aside className="sidebar">
+        <div className="brand">
+          <div className="brand-mark">⌖</div>
+          <div><strong>SurveyDraft <span>NG</span></strong><small>Coordinate drafting workspace</small></div>
+        </div>
+        <div className="nav-caption">WORKSPACE</div>
+        <button className={'nav-item ' + (activeTab === 'parcel' ? 'active' : '')} onClick={() => setActiveTab('parcel')}>⌖ <span>Parcel plotting</span></button>
+        <button className={'nav-item ' + (activeTab === 'traverse' ? 'active' : '')} onClick={() => setActiveTab('traverse')}>∠ <span>Traverse computation</span></button>
+        <button className={'nav-item ' + (activeTab === 'details' ? 'active' : '')} onClick={() => setActiveTab('details')}>▤ <span>Segment report</span></button>
+        <div className="sidebar-bottom">
+          <div className="local-status"><span className="status-dot" /> Local drafting mode <small>Cloud sync not enabled</small></div>
+          <div className="sidebar-foot">SurveyDraft NG · Development build</div>
+        </div>
+      </aside>
+
+      <main className="main-content">
+        <header className="topbar">
+          <div>
+            <div className="breadcrumb">Workspace / <strong>{escapeText(projectName)}</strong></div>
+            <h1>{activeTab === 'traverse' ? 'Traverse computation' : activeTab === 'details' ? 'Segment report' : 'Parcel plotting studio'}</h1>
+          </div>
+          <div className="top-actions">
+            <button className="button secondary" onClick={() => setPoints(SAMPLE_POINTS)}>Load sample</button>
+            <button className="button primary" onClick={() => window.print()} disabled={!polygonResult}>Print / PDF draft</button>
+          </div>
+        </header>
+
+        <section className="project-bar">
+          <label>Project name<input value={projectName} onChange={event => setProjectName(event.target.value)} /></label>
+          <label>Coordinate unit<select value={unit} onChange={event => setUnit(event.target.value)}><option value="m">Metres (m)</option><option value="ft">Feet (ft)</option></select></label>
+          <label>Declared coordinate reference<select value={crs} onChange={event => { setCrs(event.target.value); setCrsConfirmed(false); }}><option>UTM Zone 31N</option><option>UTM Zone 32N</option><option>Local grid / other</option><option>Unknown — not confirmed</option></select></label>
+          <label className="confirm-crs"><input type="checkbox" checked={crsConfirmed} onChange={event => setCrsConfirmed(event.target.checked)} /> I confirm this CRS selection is from the field/job records</label>
+        </section>
+
+        {message && <div className="message" role="status">{message}<button onClick={() => setMessage('')} aria-label="Dismiss message">×</button></div>}
+        {!crsConfirmed && <div className="warning-banner">Coordinate reference is not confirmed. The app will not transform coordinates; confirm the CRS from the survey records before treating plotted results as job outputs.</div>}
+        {importErrors.length > 0 && <div className="warning-list">{importErrors.map((error, index) => <div key={index}>• {error}</div>)}</div>}
+
+        {activeTab === 'parcel' && (
+          <>
+            <section className="metrics">
+              <Metric label="Polygon area" value={summary ? fmt(summary.area, 3) : '—'} unit={summary?.areaUnit ?? (unit === 'm' ? 'm²' : 'ft²')} note="Planar coordinate area" />
+              <Metric label="Perimeter" value={summary ? fmt(summary.perimeter, 3) : '—'} unit={unit} note="Closed boundary length" />
+              <Metric label="Boundary points" value={String(summary?.points.length ?? points.length)} unit="vertices" note="In entered sequence" />
+              <Metric label="Segments" value={String(segments.length)} unit="edges" note="Last point returns to first" />
+            </section>
+            <section className="workspace-grid">
+              <div className="panel drawing-panel">
+                <div className="panel-heading"><div><strong>Parcel drawing</strong><small>Coordinate-space preview · equal axis scale</small></div><span className="live-pill">● Live calculation</span></div>
+                <div className="plot-wrap"><Plot points={points} result={summary} /></div>
+                <div className="plot-footer"><span>North arrow indicates grid north only</span><span>Illustrative sample coordinates</span></div>
+              </div>
+              <div className="panel input-panel">
+                <div className="panel-heading"><div><strong>Coordinate points</strong><small>Point order is preserved</small></div></div>
+                <div className="input-actions">
+                  <button className="button secondary" onClick={() => fileInput.current?.click()}>Import CSV</button>
+                  <input ref={fileInput} type="file" accept=".csv,.txt" hidden onChange={importFile} />
+                  <button className="button primary" onClick={addPoint}>+ Add point</button>
+                </div>
+                <div className="coordinate-table-wrap">
+                  <table className="coordinate-table">
+                    <thead><tr><th>Point</th><th>Easting</th><th>Northing</th><th>Beacon</th><th></th></tr></thead>
+                    <tbody>
+                      {points.map((point, index) => (
+                        <tr key={index}>
+                          <td><input aria-label={'Point identifier row ' + (index + 1)} value={point.id} onChange={event => updatePoint(index, 'id', event.target.value)} /></td>
+                          <td><input aria-label={'Easting row ' + (index + 1)} type="number" value={point.easting} onChange={event => updatePoint(index, 'easting', event.target.value)} /></td>
+                          <td><input aria-label={'Northing row ' + (index + 1)} type="number" value={point.northing} onChange={event => updatePoint(index, 'northing', event.target.value)} /></td>
+                          <td><input aria-label={'Beacon row ' + (index + 1)} value={point.beaconId ?? ''} onChange={event => updatePoint(index, 'beaconId', event.target.value)} placeholder="Optional" /></td>
+                          <td><button className="icon-button" aria-label={'Delete point ' + point.id} onClick={() => setPoints(current => current.filter((_, i) => i !== index))}>×</button></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="table-foot">{points.length} rows · CSV columns: Point, Easting, Northing, Beacon (optional)</div>
+              </div>
+            </section>
+            <section className="panel validation-panel">
+              <div className="panel-heading"><div><strong>Input validation</strong><small>Checks are separate from professional survey verification</small></div><span className={validation.valid ? 'validation-good' : 'validation-bad'}>{validation.valid ? 'Input checks passed' : 'Action required'}</span></div>
+              {validation.errors.length === 0 ? <p className="success-text">No basic coordinate input errors detected.</p> : validation.errors.map((error, index) => <p className="error-text" key={index}>{error}</p>)}
+              {validation.warnings.map((warning, index) => <p className="warning-text" key={index}>{warning}</p>)}
+              {summary && <p className="subtle-text">Polygon orientation: {summary.orientation}. Area is calculated in the selected coordinate units and is not a ground-area or legal-boundary certification.</p>}
+            </section>
+          </>
+        )}
+
+        {activeTab === 'details' && (
+          <section className="panel report-panel">
+            <div className="panel-heading"><div><strong>Boundary segment report</strong><small>Whole-circle azimuth is measured clockwise from grid north</small></div></div>
+            {!summary ? <p className="error-text">Resolve coordinate validation errors to calculate the segment report.</p> : (
+              <div className="report-table-wrap"><table className="report-table"><thead><tr><th>From</th><th>To</th><th>ΔE ({unit})</th><th>ΔN ({unit})</th><th>Distance ({unit})</th><th>Azimuth</th><th>Quadrantal bearing</th></tr></thead><tbody>
+                {summary.segments.map((segment, index) => <tr key={index}><td>{segment.fromId}</td><td>{segment.toId}</td><td>{fmt(segment.deltaE, 3)}</td><td>{fmt(segment.deltaN, 3)}</td><td>{fmt(segment.distance, 3)}</td><td>{formatDms(segment.azimuthDegrees).text}</td><td>{segment.quadrantBearing}</td></tr>)}
+              </tbody></table></div>
+            )}
+            <p className="subtle-text">Values are computed from the entered coordinates. Confirm the direction convention and compare the output with field observations before professional use.</p>
+          </section>
+        )}
+
+        {activeTab === 'traverse' && (
+          <section className="panel traverse-panel">
+            <div className="panel-heading"><div><strong>Traverse observations</strong><small>Separate workflow for observed distances and whole-circle azimuths</small></div></div>
+            <div className="traverse-intro">Enter each traverse side in sequence. Angles are entered as degrees, clockwise from grid north. Raw observations are never overwritten by adjustment results.</div>
+            <div className="report-table-wrap"><table className="report-table"><thead><tr><th>Side</th><th>Distance ({unit})</th><th>Azimuth (°)</th><th></th></tr></thead><tbody>
+              {traverseSides.map((side, index) => <tr key={index}><td>{side.id}</td><td><input type="number" value={side.distance} onChange={event => updateTraverseSide(index, 'distance', event.target.value)} /></td><td><input type="number" value={side.azimuthDegrees} onChange={event => updateTraverseSide(index, 'azimuthDegrees', event.target.value)} /></td><td><button className="icon-button" onClick={() => setTraverseSides(current => current.filter((_, i) => i !== index))}>×</button></td></tr>)}
+            </tbody></table></div>
+            <div className="traverse-controls">
+              <button className="button secondary" onClick={() => setTraverseSides(current => [...current, { id: String(current.length + 1), distance: 10, azimuthDegrees: 0 }])}>+ Add traverse side</button>
+              <label>Adjustment method<select value={adjustmentMethod} onChange={event => setAdjustmentMethod(event.target.value)}><option value="bowditch">Bowditch / Compass Rule</option><option value="transit">Transit Rule</option></select></label>
+              <button className="button primary" onClick={runTraverse}>Compute & adjust</button>
+            </div>
+            {traverseError && <p className="error-text">{traverseError}</p>}
+            {traverseResult && <div className="traverse-results">
+              <h3>Closure and adjustment report</h3>
+              <div className="metrics compact-metrics">
+                <Metric label="Linear misclosure" value={fmt(traverseResult.summary.linearMisclosure, 5)} unit={unit} note="Before adjustment" />
+                <Metric label="Relative precision" value={traverseResult.summary.relativePrecision ? '1 : ' + Math.round(traverseResult.summary.relativePrecision).toLocaleString() : 'Zero closure'} unit="" note="Perimeter / misclosure" />
+                <Metric label="Adjusted residual" value={fmt(traverseResult.residual, 8)} unit={unit} note="After selected adjustment" />
+              </div>
+              <div className="report-table-wrap"><table className="report-table"><thead><tr><th>Side</th><th>Raw latitude</th><th>Lat. correction</th><th>Raw departure</th><th>Dep. correction</th><th>Adjusted lat.</th><th>Adjusted dep.</th></tr></thead><tbody>
+                {traverseResult.adjustedSides.map((side, index) => <tr key={index}><td>{side.id}</td><td>{fmt(side.latitude, 5)}</td><td>{fmt(side.correctionLatitude, 5)}</td><td>{fmt(side.departure, 5)}</td><td>{fmt(side.correctionDeparture, 5)}</td><td>{fmt(side.adjustedLatitude, 5)}</td><td>{fmt(side.adjustedDeparture, 5)}</td></tr>)}
+              </tbody></table></div>
+              <p className="subtle-text">Adjustment method: {traverseResult.method}. Review observation suitability, traverse conditions and professional requirements before adopting adjusted coordinates.</p>
+            </div>}
+          </section>
+        )}
+
+        <footer className="app-footer">SurveyDraft NG is a drafting aid. No datum transformation is applied. All plans require independent professional verification and licensed-surveyor certification where applicable.</footer>
+      </main>
+    </div>
+  );
+}
+
+function Metric({ label, value, unit, note }) {
+  return <div className="metric-card"><span>{label}</span><strong>{value} <small>{unit}</small></strong><em>{note}</em></div>;
+}
