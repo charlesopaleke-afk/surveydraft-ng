@@ -239,9 +239,13 @@ test('new unsaved drafts do not auto-save before the user creates a local projec
 });
 
 
-test('Vite copies stable PWA shell files into the flat production output', () => {
+test('Vite copies stable PWA shell files and versions the offline cache per build', () => {
   assert.match(viteConfig, /flatPwaAssets = \['service-worker\.js', 'manifest\.webmanifest', 'app-icon\.svg'\]/);
-  assert.match(viteConfig, /copyFileSync\(resolve\(projectRoot, file\), resolve\(projectRoot, 'dist', file\)\)/);
+  assert.match(viteConfig, /copyFileSync\(resolve\(projectRoot, file\), destination\)/);
+  assert.match(viteConfig, /createHash\('sha256'\)/);
+  assert.match(viteConfig, /createHash\('sha256'\)\.update\(builtHtml\)\.digest\('hex'\)\.slice\(0, 12\)/);
+  assert.match(viteConfig, /surveydraft-ng-.*cacheVersion/);
+  assert.match(viteConfig, /writeFileSync\(destination, versionedWorker\)/);
   assert.match(mainEntry, /serviceWorker\.register\('\.\/service-worker\.js'\)/);
   assert.match(viteConfig, /apply: 'build'/);
 });
