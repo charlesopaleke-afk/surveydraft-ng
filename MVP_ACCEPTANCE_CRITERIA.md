@@ -36,7 +36,7 @@
 - [x] Layer visibility and lock states are preserved in local projects and JSON backups.
 - [x] Static app-contract checks confirm the React controls are wired to layer, polyline, project persistence and PDF export functions.
 - [ ] Custom layer creation, per-layer styling and interactive drag-to-edit remain outstanding.
-- [ ] Pan/zoom viewport controls remain outstanding.
+- [x] Screen-only zoom in/out, fit-to-view and pointer-drag panning are implemented; survey coordinates and PDF page scale remain unchanged.
 
 ## E. Layout
 - [x] Current prototype supports A4 and A3 landscape sheets; portrait orientation is not implemented.

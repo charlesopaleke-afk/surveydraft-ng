@@ -50,3 +50,13 @@
 .annotation-table input:disabled,.polyline-edit-row textarea:disabled{background:#f0f3f4;color:#8b9aa0;cursor:not-allowed}
 @media(max-width:1000px){.drawing-layer-list{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:760px){.drawing-layer-list{grid-template-columns:1fr 1fr;gap:6px;padding:9px}.drawing-layer-row{padding:8px;gap:6px}.drawing-layer-row strong{font-size:9px}.annotation-form textarea{min-height:85px}}
+
+
+/* Screen-only plot viewport */
+.plot-viewport{display:flex;flex-direction:column;gap:8px;min-width:0}
+.plot-viewport-toolbar{display:flex;align-items:center;gap:7px;padding:4px 8px;border-bottom:1px solid #edf1f2}
+.plot-viewport-toolbar>span{min-width:42px;text-align:center;font-size:10px;font-weight:700;color:#46616d;font-variant-numeric:tabular-nums}
+.plot-viewport-toolbar .button{min-height:28px;padding:4px 9px;font-size:10px}
+.plot-viewport-toolbar small{margin-left:auto;font-size:9px;color:#87979d}
+.plot-svg{touch-action:none;user-select:none}
+@media(max-width:760px){.plot-viewport-toolbar{gap:5px;flex-wrap:wrap}.plot-viewport-toolbar small{width:100%;margin-left:0}}

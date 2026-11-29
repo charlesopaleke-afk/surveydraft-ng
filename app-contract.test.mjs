@@ -55,3 +55,31 @@ test('vector PDF export remains the plan editor export action', () => {
   assert.match(app, /buildSurveyPlanPdf\(planModel\)/);
   assert.match(app, /Export vector PDF/);
 });
+
+
+test('drawing viewport exposes bounded zoom controls and fit-to-view reset', () => {
+  assert.match(app, /aria-label="Zoom in"/);
+  assert.match(app, /aria-label="Zoom out"/);
+  assert.match(app, />Fit drawing</);
+  assert.match(app, /Math\.min\(8, current \* 1\.25\)/);
+  assert.match(app, /Math\.max\(0\.5, current \/ 1\.25\)/);
+  assert.match(app, /setZoom\(1\);\s*setPan\(\{ x: 0, y: 0 \}\)/);
+});
+
+test('drawing viewport supports pointer-drag panning in screen-space units', () => {
+  assert.match(app, /onPointerDown=\{startPan\}/);
+  assert.match(app, /onPointerMove=\{movePan\}/);
+  assert.match(app, /onPointerUp=\{endPan\}/);
+  assert.match(app, /getBoundingClientRect\(\)/);
+  assert.match(app, /setPan\(\{\s*x: drag\.panX/);
+  assert.match(app, /style=\{\{ touchAction: 'none'/);
+});
+
+test('viewport state is local to the plot and is not included in project storage or PDF scale', () => {
+  assert.match(app, /const \[zoom, setZoom\] = useState\(1\)/);
+  assert.match(app, /const \[pan, setPan\] = useState\(\{ x: 0, y: 0 \}\)/);
+  const saveRegion = app.slice(app.indexOf('saveProject({'), app.indexOf('saveProject({') + 1000);
+  assert.doesNotMatch(saveRegion, /zoom|pan/);
+  assert.match(app, /buildSurveyPlanPdf\(planModel\)/);
+  assert.match(app, /Drag to pan · view only/);
+});

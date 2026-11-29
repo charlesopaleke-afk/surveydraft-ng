@@ -40,10 +40,10 @@
 - Road, adjoining-boundary and reference polylines support ordered coordinate input and vertex-list editing.
 - Annotation labels, line endpoints and polyline vertices can be edited or removed; locked layers prevent object edits and deletion.
 - Layer state and polyline data are retained in local projects and JSON backups.
-- Seven app-contract tests check that the layer/polyline UI, project persistence and PDF export controls are wired to the domain model.
-- Custom layer creation, per-layer styles, interactive drag-to-edit and pan/zoom remain outstanding.
+- Ten app-contract tests check that the layer/polyline UI, project persistence, PDF export and viewport controls are wired to the domain model.
+- Custom layer creation, per-layer styles and direct feature drag-to-edit remain outstanding.\n- Screen-only zoom in/out, fit-to-view and pointer-drag panning are implemented; project coordinates and PDF page scale are unchanged.
 
-**Exit:** User can create and edit a coordinate-derived parcel plot with contextual multilayer linework and polylines. Browser-level layer, persistence and viewport testing remains required. The combined Node.js suite defines 48 computation and app-contract tests.
+**Exit:** User can create and edit a coordinate-derived parcel plot with contextual multilayer linework and polylines. Browser-level layer, persistence and viewport testing remains required. The combined Node.js suite defines 51 computation and app-contract tests.
 
 ## Milestone 4 — Layout and vector PDF [PARTIALLY IMPLEMENTED]
 - A4/A3 landscape page model with a double-line border is implemented.

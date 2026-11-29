@@ -64,6 +64,9 @@ function Plot({ points, result, annotations = [] }) {
   const width = 760;
   const height = 510;
   const pad = 78;
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const dragRef = useRef(null);
   const validAnnotations = annotations.filter(annotation =>
     validateDrawingObjects([annotation]).valid
   );
@@ -88,13 +91,59 @@ function Plot({ points, result, annotations = [] }) {
   const centerE = (minE + maxE) / 2;
   const centerN = (minN + maxN) / 2;
   const toScreen = point => ({
-    x: width / 2 + (Number(point.easting) - centerE) * scale,
-    y: height / 2 - (Number(point.northing) - centerN) * scale
+    x: width / 2 + pan.x + (Number(point.easting) - centerE) * scale * zoom,
+    y: height / 2 + pan.y - (Number(point.northing) - centerN) * scale * zoom
   });
+
+  const startPan = event => {
+    if (event.button !== 0) return;
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    dragRef.current = {
+      pointerId: event.pointerId,
+      clientX: event.clientX,
+      clientY: event.clientY,
+      panX: pan.x,
+      panY: pan.y
+    };
+  };
+
+  const movePan = event => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    setPan({
+      x: drag.panX + (event.clientX - drag.clientX) * width / rect.width,
+      y: drag.panY + (event.clientY - drag.clientY) * height / rect.height
+    });
+  };
+
+  const endPan = event => {
+    if (dragRef.current?.pointerId !== event.pointerId) return;
+    dragRef.current = null;
+    event.currentTarget.releasePointerCapture?.(event.pointerId);
+  };
+
+  const zoomIn = () => setZoom(current => Math.min(8, current * 1.25));
+  const zoomOut = () => setZoom(current => Math.max(0.5, current / 1.25));
+  const fitDrawing = () => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+  };
   const coords = result?.points.map(toScreen) ?? [];
 
   return (
-    <svg className="plot-svg" viewBox={'0 0 ' + width + ' ' + height} role="img" aria-label="Survey drawing with parcel and coordinate-anchored annotations">
+    <div className="plot-viewport">
+      <div className="plot-viewport-toolbar" aria-label="Drawing viewport controls">
+        <button type="button" className="button secondary" onClick={zoomOut} aria-label="Zoom out" disabled={zoom <= 0.5}>−</button>
+        <span aria-live="polite">{Math.round(zoom * 100)}%</span>
+        <button type="button" className="button secondary" onClick={zoomIn} aria-label="Zoom in" disabled={zoom >= 8}>+</button>
+        <button type="button" className="button secondary" onClick={fitDrawing}>Fit drawing</button>
+        <small>Drag to pan · view only</small>
+      </div>
+    <svg className="plot-svg" viewBox={'0 0 ' + width + ' ' + height} role="img" aria-label="Survey drawing with parcel and coordinate-anchored annotations"
+      onPointerDown={startPan} onPointerMove={movePan} onPointerUp={endPan} onPointerCancel={endPan}
+      style={{ touchAction: 'none', cursor: dragRef.current ? 'grabbing' : 'grab' }}>
       <defs>
         <pattern id="plot-grid" width="28" height="28" patternUnits="userSpaceOnUse">
           <path d="M 28 0 L 0 0 0 28" fill="none" stroke="#e8eef0" strokeWidth="1" />
@@ -157,6 +206,7 @@ function Plot({ points, result, annotations = [] }) {
       </g>
       <text x="22" y={height - 18} className="plot-note">Grid-coordinate preview · not a certified plan</text>
     </svg>
+    </div>
   );
 }
 

@@ -17,7 +17,7 @@ The goal is to reduce repetitive drafting work: import coordinates, validate the
 - Development roadmap: `ROADMAP.md`
 - Product decisions: `DECISIONS.md`
 - Geometry and traverse computation modules: implemented in `geometry.mjs` and `traverse.mjs`
-- Automated checks: 41 computation/drawing tests in `computation.test.mjs` and 7 React app-contract tests in `app-contract.test.mjs` (48 total). Run `npm test`; independent survey benchmark review remains outstanding.
+- Automated checks: 41 computation/drawing tests in `computation.test.mjs` and 7 React app-contract tests in `app-contract.test.mjs` (51 total). Run `npm test`; independent survey benchmark review remains outstanding.
 - PWA user interface: initial coordinate-entry and plotting workspace implemented
 - A4/A3 landscape sheet preview and vector PDF renderer implemented; independent physical-scale validation and licensed-surveyor template review remain outstanding
 - Cloudflare resources: planned, not yet provisioned or connected
