@@ -34,21 +34,23 @@
 - Annotations remain anchored when viewport scale changes.
 
 ## E. Layout
-- User can select A4/A3, portrait/landscape and scale.
-- Drawing frame accounts for margins, borders and title block.
-- A plot that does not fit causes a warning; scale is not silently changed.
-- Title-block fields are editable.
-- North arrow and scale bar are present when enabled.
-- Grid north and true north are not conflated.
+- [x] Current prototype supports A4 and A3 landscape sheets; portrait orientation is not implemented.
+- [x] Drawing frame is defined in physical millimetres inside a double-line border and above a configurable title block.
+- [x] A plot that does not fit causes a visible warning; PDF export is blocked and the selected scale is never silently changed.
+- [x] Title-block fields include owner, locality, LGA, state, surveyor name, registration number, plan number and survey date.
+- [x] Grid-north arrow, graphical scale, beacon labels and boundary-distance labels are included in the draft output.
+- [ ] Firm-specific and jurisdiction-specific template profiles still require professional review and configurable variants.
+- [ ] True-north support and convergence handling are not implemented; current north arrow is explicitly grid north.
 
 ## F. PDF export
-- Export produces a vector-based PDF.
-- PDF page dimensions match selected paper size.
-- A known-length line matches selected physical scale at 100%.
-- Labels are legible and stay within the page.
-- Draft status is obvious.
-- Signature/seal area is blank; the product does not generate fake professional credentials.
-- Original project remains editable after export.
+- [x] Export produces a vector-based PDF from drawing commands rather than a screenshot.
+- [x] A4/A3 landscape page dimensions are set in the PDF page MediaBox.
+- [x] Model-level physical scale conversion is covered by tests for metre and feet projects.
+- [ ] Independent measurement of a known-length line on a printed/exported PDF at 100% remains required.
+- [ ] Label collision, clipping and legibility checks require visual and print review.
+- [x] Draft status is printed on the sheet.
+- [x] No surveyor signature, SURCON stamp or certification is generated.
+- [x] The original project remains editable after export.
 
 ## G. Offline and recovery
 - User can reopen a saved local project while offline.

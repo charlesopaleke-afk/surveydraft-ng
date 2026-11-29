@@ -302,12 +302,18 @@ test('project backup exports and imports a versioned JSON record', () => {
     crs: 'UTM Zone 31N',
     crsConfirmed: true,
     points: [{ id: '1', easting: 10, northing: 20 }],
-    annotations: []
+    annotations: [],
+    planDetails: { propertyOwner: 'Sample owner', locality: 'Sample town', state: 'Ogun' },
+    pageSize: 'A3',
+    planScale: 1000
   });
   const restored = parseProjectBackup(backup);
   assert.equal(restored.id, 'test-project-1');
   assert.equal(restored.name, 'Backup survey');
   assert.equal(restored.points[0].northing, 20);
+  assert.equal(restored.planDetails.propertyOwner, 'Sample owner');
+  assert.equal(restored.pageSize, 'A3');
+  assert.equal(restored.planScale, 1000);
   assert.throws(() => parseProjectBackup('{"name":"wrong"}'), /not a supported/);
 });
 

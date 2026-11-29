@@ -18,7 +18,7 @@ export function createProjectRecord(input = {}) {
 
   const now = new Date().toISOString();
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     id: String(input.id ?? createId()),
     name,
     unit: input.unit === 'ft' ? 'ft' : 'm',
@@ -26,6 +26,9 @@ export function createProjectRecord(input = {}) {
     crsConfirmed: input.crsConfirmed === true,
     points: input.points.map(point => ({ ...point })),
     annotations: input.annotations.map(annotation => structuredClone(annotation)),
+    planDetails: { ...(input.planDetails ?? {}) },
+    pageSize: input.pageSize === 'A3' ? 'A3' : 'A4',
+    planScale: Number(input.planScale) > 0 ? Number(input.planScale) : 500,
     createdAt: input.createdAt ?? now,
     updatedAt: now
   };
