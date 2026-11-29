@@ -196,7 +196,7 @@ Raw field coordinates must not be mutated by an adjusted traverse.
 
 Maintain one coordinate-space drawing model. On-screen preview and PDF renderer are separate views of the same model.
 
-- Screen renderer: SVG initially, with crisp paths, labels and interactive hit targets.
+- Screen renderer: SVG initially, with crisp paths, labels and interactive hit targets. The current interface renders the parcel and coordinate-anchored line/text annotations.
 - PDF renderer: convert coordinate-space objects into page-space vector commands using millimetres.
 - Avoid screenshot/bitmap PDF as final technical drawing.
 - Keep annotations separate from surveyed boundary geometry.

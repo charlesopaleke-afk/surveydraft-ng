@@ -19,14 +19,21 @@
 - Duplicate/zero-length segments and self-intersections are warned about.
 - Coordinates are not silently adjusted.
 
-## C. Drawing annotations
+## C. Project persistence
+- User can save a project locally in IndexedDB.
+- User can list, reopen and delete saved projects.
+- Project saving preserves project metadata, raw coordinates and drawing annotations.
+- User can export a versioned JSON backup and restore it in a browser.
+- Storage errors are shown without silently discarding the active project.
+
+## D. Drawing annotations
 - User can add a road as a line/polyline in drawing coordinates.
 - User can add labels and contextual reference lines.
 - Surveyed boundary objects and illustrative objects are distinguishable.
 - User can edit, hide, lock and delete annotations.
 - Annotations remain anchored when viewport scale changes.
 
-## D. Layout
+## E. Layout
 - User can select A4/A3, portrait/landscape and scale.
 - Drawing frame accounts for margins, borders and title block.
 - A plot that does not fit causes a warning; scale is not silently changed.
@@ -34,7 +41,7 @@
 - North arrow and scale bar are present when enabled.
 - Grid north and true north are not conflated.
 
-## E. PDF export
+## F. PDF export
 - Export produces a vector-based PDF.
 - PDF page dimensions match selected paper size.
 - A known-length line matches selected physical scale at 100%.
@@ -43,7 +50,7 @@
 - Signature/seal area is blank; the product does not generate fake professional credentials.
 - Original project remains editable after export.
 
-## F. Offline and recovery
+## G. Offline and recovery
 - User can reopen a saved local project while offline.
 - User can export a project backup.
 - User can import a backup into a clean workspace.

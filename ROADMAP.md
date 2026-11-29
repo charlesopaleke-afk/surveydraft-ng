@@ -15,7 +15,7 @@
 - Polygon closure, area and perimeter.
 - Orientation, duplicate and self-intersection checks.
 - Unit tests and numeric fixtures added in `computation.test.mjs`.
-- The committed Node.js suite contains 18 checks and passed in a local test run.
+- The committed Node.js suite now contains 26 test cases; execute `npm test` in the project environment and independently review benchmark results before professional use.
 - Additional independent benchmark review remains outstanding.
 
 **Implemented:** `geometry.mjs` now contains coordinate validation, segment distances, whole-circle azimuths, quadrantal bearings, polygon area/perimeter, orientation diagnostics, repeated closing-point normalization and self-intersection detection. `traverse.mjs` contains traverse closure, relative precision, Bowditch adjustment and Transit adjustment.
@@ -30,7 +30,7 @@
 - Versioned JSON project backup export/restore is implemented.
 - Project model versioning exists; cloud synchronization remains outstanding.
 
-**Exit:** User can import, correct, save and reopen project coordinates. The local IndexedDB and JSON backup workflow is now implemented; verify it in target browsers.
+**Exit:** User can import, correct, save and reopen project coordinates. The local IndexedDB and JSON backup workflow is implemented; browser-level verification remains required.
 
 ## Milestone 3 — Plotting studio [PARTIALLY IMPLEMENTED]
 - Coordinate-space SVG rendering and point/segment labels are implemented.
@@ -40,7 +40,7 @@
 - Annotation labels and endpoints can be edited or removed.
 - Advanced drawing layers, arbitrary polyline editing, pan/zoom and style controls remain outstanding.
 
-**Exit:** User can create and edit a plot and contextual drawing.
+**Exit:** User can create and edit a plot and coordinate-anchored contextual drawing. The basic editor and annotation CRUD are implemented; advanced layers, freehand polylines and pan/zoom remain outstanding.
 
 ## Milestone 4 — Layout and vector PDF
 - A4/A3 page model.
