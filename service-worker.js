@@ -15,7 +15,7 @@ async function precacheApplicationShell() {
   const response = await fetch('./index.html', { cache: 'reload' });
   if (!response.ok) return;
   const html = await response.text();
-  const assetReferences = [...html.matchAll(/(?:src|href)=["']([^"']+\\.(?:js|css))(?:\\?[^"']*)?["']/gi)]
+  const assetReferences = [...html.matchAll(/(?:src|href)=["']([^"']+[.](?:js|css))(?:[?][^"']*)?["']/gi)]
     .map(match => new URL(match[1], self.registration.scope))
     .filter(url => url.origin === self.location.origin);
 
