@@ -8,11 +8,11 @@ The goal is to reduce repetitive drafting work: import coordinates, validate the
 
 ## Project status
 
-- Product blueprint: initial specification in `docs/PRODUCT_BLUEPRINT.md`
-- Technical architecture: proposed in `docs/TECHNICAL_ARCHITECTURE.md`
-- Computation specification: proposed in `specs/COMPUTATION_SPEC.md`
-- MVP acceptance criteria: proposed in `specs/MVP_ACCEPTANCE_CRITERIA.md`
-- Roadmap and decisions: documented under `docs/`
+- Product blueprint: initial specification in `PRODUCT_BLUEPRINT.md`
+- Technical architecture: proposed in `TECHNICAL_ARCHITECTURE.md`
+- Computation specification: proposed in `COMPUTATION_SPEC.md`
+- MVP acceptance criteria: proposed in `MVP_ACCEPTANCE_CRITERIA.md`
+- Roadmap and decisions: documented at the repository root
 - Precision computation engine: not yet implemented or independently validated
 - Regulatory/template validation: pending review by practising licensed surveyors and relevant authorities
 
@@ -45,8 +45,8 @@ This is a proposed architecture, not a claim that production infrastructure is a
 - [Technical architecture](docs/TECHNICAL_ARCHITECTURE.md)
 - [Survey computation specification](specs/COMPUTATION_SPEC.md)
 - [MVP acceptance criteria](specs/MVP_ACCEPTANCE_CRITERIA.md)
-- [Development roadmap](docs/ROADMAP.md)
-- [Decision log](docs/DECISIONS.md)
+- [Development roadmap](ROADMAP.md)
+- [Decision log](DECISIONS.md)
 
 ## Professional-use and safety notice
 
