@@ -96,13 +96,44 @@ export function validateProjectPayload(project) {
   return null;
 }
 
-async function readJson(request) {
+async function readBoundedBody(request, maxBytes) {
   const declaredSize = Number(request.headers.get("content-length") || 0);
-  if (declaredSize > MAX_JSON_BYTES) return { error: "Request body is too large." };
-  const text = await request.text();
-  if (new TextEncoder().encode(text).byteLength > MAX_JSON_BYTES) return { error: "Request body is too large." };
+  if (declaredSize > maxBytes) return { error: "Request body is too large." };
+  if (!request.body) return { bytes: new Uint8Array() };
+
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
   try {
-    return { value: JSON.parse(text) };
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        return { error: "Request body is too large." };
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { bytes };
+}
+
+async function readJson(request) {
+  const result = await readBoundedBody(request, MAX_JSON_BYTES);
+  if (result.error) return { error: result.error };
+  if (!result.bytes.byteLength) return { error: "Request body must be valid JSON." };
+  try {
+    return { value: JSON.parse(new TextDecoder().decode(result.bytes)) };
   } catch {
     return { error: "Request body must be valid JSON." };
   }
@@ -270,12 +301,11 @@ async function handleProjectFiles(request, env, user, url) {
   }
 
   if (!fileId && request.method === "POST") {
-    const declaredSize = Number(request.headers.get("content-length") || 0);
-    if (declaredSize > MAX_FILE_BYTES) return apiError(413, "FILE_TOO_LARGE", "File exceeds the 24 MiB per-file limit for this app.");
     if (!request.body) return apiError(400, "EMPTY_FILE", "A file body is required.");
-    const bytes = await request.arrayBuffer();
+    const body = await readBoundedBody(request, MAX_FILE_BYTES);
+    if (body.error) return apiError(413, "FILE_TOO_LARGE", "File exceeds the 24 MiB per-file limit for this app.");
+    const bytes = body.bytes;
     if (!bytes.byteLength) return apiError(400, "EMPTY_FILE", "Empty files cannot be uploaded.");
-    if (bytes.byteLength > MAX_FILE_BYTES) return apiError(413, "FILE_TOO_LARGE", "File exceeds the 24 MiB per-file limit for this app.");
 
     const id = crypto.randomUUID();
     const fileName = safeFileName(request.headers.get("x-file-name"));
