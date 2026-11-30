@@ -112,6 +112,13 @@ export async function downloadCloudFile(projectId, fileId) {
   } catch {
     throw new CloudApiError('Could not reach SurveyDraft NG cloud services.', { code: 'NETWORK_ERROR' });
   }
+  const responseType = response.headers.get('content-type') ?? '';
+  if (response.redirected || responseType.includes('text/html')) {
+    throw new CloudApiError('Your Cloudflare Access session may have expired. Sign in and retry the download.', {
+      status: response.status,
+      code: 'AUTH_REQUIRED'
+    });
+  }
   if (!response.ok) {
     let payload = {};
     try { payload = await response.json(); } catch { /* Non-JSON auth or gateway response. */ }
