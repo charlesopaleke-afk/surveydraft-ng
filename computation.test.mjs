@@ -457,6 +457,28 @@ test('coordinate schedule prints the entered point IDs and coordinate headings',
   assert.ok(labels.includes('BM-04'));
 });
 
+test('collision-aware parcel labels stay separated for 4, 8, 15 and 30 point plans', async () => {
+  const { createSurveyPlanModel } = await import('./survey-plan.mjs');
+  for (const count of [4, 8, 15, 30]) {
+    const points = Array.from({ length: count }, (_, index) => {
+      const angle = (Math.PI * 2 * index) / count;
+      return { id: 'P' + (index + 1), beaconId: 'BM-' + String(index + 1).padStart(2, '0'), easting: Math.cos(angle) * 18, northing: Math.sin(angle) * 18 };
+    });
+    const model = createSurveyPlanModel({ points, unit: 'm', pageSize: 'A3', scale: 1000, includeCoordinateSchedule: true });
+    assert.equal(model.annotationLayout.collisionAware, true);
+    const boxes = model.annotationLayout.occupiedLabelBoxes;
+    for (let i = 0; i < boxes.length; i += 1) {
+      for (let j = i + 1; j < boxes.length; j += 1) {
+        const a = boxes[i], b = boxes[j];
+        const overlaps = a.left < b.right + 0.65 && a.right + 0.65 > b.left && a.bottom < b.top + 0.65 && a.top + 0.65 > b.bottom;
+        assert.equal(overlaps, false, count + ' point plan has overlapping annotation boxes');
+      }
+    }
+    assert.equal(model.fit.labelsFit, model.annotationLayout.unresolvedLabels === 0);
+    if (model.annotationLayout.unresolvedLabels > 0) assert.equal(model.fit.fits, false);
+  }
+});
+
 test('coordinate schedule refuses over 30 vertices instead of silently omitting points', async () => {
   const { createSurveyPlanModel, buildSurveyPlanPdf } = await import('./survey-plan.mjs');
   const points = Array.from({ length: 31 }, (_, index) => {
