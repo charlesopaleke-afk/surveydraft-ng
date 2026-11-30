@@ -20,7 +20,7 @@ The goal is to reduce repetitive drafting work: import coordinates, validate the
 - Automated checks: 50 computation/drawing tests in `computation.test.mjs` and 30 React app-contract tests in `app-contract.test.mjs` (80 total). Run `npm test`; independent survey benchmark review remains outstanding.
 - PWA user interface: initial coordinate-entry and plotting workspace implemented; Vite copies the root service worker, manifest and app icon to stable URLs in production output and versions its offline cache from the built HTML fingerprint. Saved projects reload into the list at startup; saved project edits auto-save after an 800 ms idle debounce.
 - A4/A3 landscape sheet preview and vector PDF renderer implemented; independent physical-scale validation and licensed-surveyor template review remain outstanding
-- Cloudflare deployment: the existing Pages QA preview is preserved. The Workers + Static Assets application is deployed from GitHub `main` at https://surveydraft-ng.charlesopaleke.workers.dev. The Worker is bound to the provisioned D1 database. The production build completed successfully with 80/80 automated tests passing. R2 is awaiting the account's first-time R2 subscription activation. Cloud project synchronization remains disabled until authentication and ownership controls are implemented.
+- Cloudflare deployment: the existing Pages QA preview is preserved. The Workers + Static Assets application is deployed from GitHub `main` at https://surveydraft-ng.charlesopaleke.workers.dev. The Worker is bound to the provisioned D1 database and a Cloudflare Workers KV namespace (`surveydraft-ng-files`). The production build completed successfully with 80/80 automated tests passing. KV is being used as the no-R2 storage option for small private exports and backups; its free plan currently allows 1 GB of stored data, 25 MiB maximum per value, 1,000 writes/day and 100,000 reads/day. Cloud project/file API operations remain disabled until authentication and ownership controls are implemented.
 - Regulatory and template validation: requires review by practising licensed surveyors and relevant authorities
 
 The earlier UI prototype is a proof of concept, not the production computation or PDF engine. Do not treat its sample coordinates or outputs as actual survey work.
@@ -64,19 +64,19 @@ Cloudflare is the planned hosting and backend platform.
 |---|---|
 | **Workers + Workers Static Assets** | Host the PWA frontend and serve the application API from the Worker. |
 | **D1** | Store structured records such as accounts, projects, coordinate rows, template metadata, computation runs and audit events when cloud accounts/sync are introduced. |
-| **R2** | Store generated PDF plans, user-requested project backups and original imported files. Objects remain private and are accessed through authenticated Worker endpoints unless there is a deliberate public-sharing feature. |
+| **Workers KV** | Free-tier object-like storage for small private PDF exports, JSON backups and imported files. Keep values under 25 MiB and the namespace within the 1 GB free storage allowance; use immutable/versioned keys for file objects. |
 | **Workers Builds** | Connect the GitHub repository to automated build and deployment on approved pushes; use branch/PR previews where configured. |
 | **Turnstile** | Optional bot protection for public forms, sign-up or exposed endpoints. Server-side token verification is required. |
 | **DNS and Custom Domains** | Map the chosen project domain to the deployed Worker when the domain is selected. |
 
 ### Cloudflare implementation approach
 
-- The existing Pages QA site remains unchanged. The Workers Static Assets frontend and Worker API are deployed at https://surveydraft-ng.charlesopaleke.workers.dev with D1 bound as `DB`. The database contains `projects`, `project_files` and `sync_events` tables. R2 bucket creation is blocked until the account completes its first-time R2 subscription activation.
+- The existing Pages QA site remains unchanged. The Workers Static Assets frontend and Worker API are deployed at https://surveydraft-ng.charlesopaleke.workers.dev with D1 bound as `DB` and Workers KV bound as `FILES`. The KV namespace `surveydraft-ng-files` is private (no public bucket/domain is attached).
 - Keep the API under the same application origin, using routes such as `/api/projects` and `/api/exports`.
-- Keep IndexedDB as the offline/local workspace. D1 is provisioned for structured cloud metadata, while R2 will store private exports and backups after account activation. Authenticated synchronization is not enabled yet; do not expose project records before an ownership/authentication model is ready.
-- Do not store binary PDFs or large uploaded files in D1; use R2 for objects and D1 for searchable metadata.
+- Keep IndexedDB as the offline/local workspace. D1 is provisioned for structured project metadata and Workers KV is provisioned for small file objects. KV free-plan limits are 1 GB stored/account, 25 MiB per value, 1,000 writes/day and 100,000 reads/day. Authenticated cloud synchronization and file APIs are not enabled yet; do not expose project records before an ownership/authentication model is ready.
+- Do not store binary PDFs or uploaded files in D1. Use KV only for small objects within its per-value and write limits, and D1 for searchable metadata. If files grow beyond the KV free limits or require large-file streaming/multipart upload, migrate the file-object layer to R2.
 - Never expose API credentials or Turnstile secret keys in browser code or Git.
-- Do not add Durable Objects, Queues or KV until a concrete feature requires them.
+- Do not add Durable Objects or Queues until a concrete feature requires them.
 - Configure and test caching carefully: public static assets can be cached; private project data and private PDFs must not be publicly cached.
 - Check current Cloudflare limits, pricing and feature availability before provisioning production resources.
 
@@ -86,7 +86,7 @@ Cloudflare is the planned hosting and backend platform.
 - **Platform:** Installable PWA.
 - **Hosting/API:** Cloudflare Workers + Workers Static Assets.
 - **Structured cloud data:** Cloudflare D1.
-- **File/object storage:** Cloudflare R2.
+- **File/object storage:** Cloudflare Workers KV (free-tier small-file storage; R2 is a future scale-up option).
 - **Local persistence:** IndexedDB.
 - **PDF:** Vector output using physical page units and scale verification.
 - **CI/CD:** Cloudflare Workers Builds connected to this GitHub repository.
@@ -187,7 +187,8 @@ Vite writes the generated site to the ignored `dist/` build directory. The Vite 
 - Workers Static Assets: https://developers.cloudflare.com/workers/static-assets/
 - React + Vite on Workers: https://developers.cloudflare.com/workers/framework-guides/web-apps/react/
 - Workers and databases: https://developers.cloudflare.com/workers/databases/connecting-to-databases/
-- R2 Workers API: https://developers.cloudflare.com/r2/get-started/workers-api/
+- Workers KV limits and pricing: https://developers.cloudflare.com/kv/platform/limits/ and https://developers.cloudflare.com/kv/platform/pricing/
+- R2 Workers API (future scale-up): https://developers.cloudflare.com/r2/get-started/workers-api/
 - Workers Builds: https://developers.cloudflare.com/workers/ci-cd/builds/
 - Turnstile: https://developers.cloudflare.com/turnstile/get-started/
 
