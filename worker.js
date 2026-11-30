@@ -1,12 +1,57 @@
+const SECURITY_HEADERS = {
+  "Cache-Control": "no-store",
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "strict-origin-when-cross-origin",
+  "X-Frame-Options": "DENY",
+  "Permissions-Policy": "camera=(), microphone=(), geolocation=()"
+};
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+
     if (url.pathname === "/api/health") {
-      return Response.json({ ok: true, service: "SurveyDraft NG", storage: { d1: Boolean(env.DB), r2: Boolean(env.FILES) }, timestamp: new Date().toISOString() }, { headers: { "Cache-Control": "no-store" } });
+      try {
+        const result = await env.DB.prepare(
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('projects', 'project_files', 'sync_events') ORDER BY name"
+        ).all();
+        const tables = result.results.map(row => row.name);
+        const databaseReady = tables.length === 3;
+        return Response.json({
+          ok: databaseReady,
+          service: "SurveyDraft NG",
+          database: databaseReady ? "connected" : "incomplete",
+          tables,
+          objectStorage: env.FILES ? "connected" : "not-enabled",
+          projectSync: "disabled-until-authentication-is-configured",
+          timestamp: new Date().toISOString()
+        }, { headers: SECURITY_HEADERS });
+      } catch {
+        return Response.json({
+          ok: false,
+          service: "SurveyDraft NG",
+          database: "unavailable",
+          objectStorage: env.FILES ? "connected" : "not-enabled",
+          timestamp: new Date().toISOString()
+        }, { status: 503, headers: SECURITY_HEADERS });
+      }
     }
+
     if (url.pathname.startsWith("/api/")) {
-      return Response.json({ error: "API endpoint not implemented yet. Cloud synchronization requires an authentication model." }, { status: 501, headers: { "Cache-Control": "no-store" } });
+      return Response.json({
+        error: "This API is not enabled until authentication and project ownership controls are deployed."
+      }, { status: 501, headers: SECURITY_HEADERS });
     }
-    return env.ASSETS.fetch(request);
+
+    const response = await env.ASSETS.fetch(request);
+    const headers = new Headers(response.headers);
+    for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
+      if (!headers.has(name)) headers.set(name, value);
+    }
+    return new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers
+    });
   }
 };
