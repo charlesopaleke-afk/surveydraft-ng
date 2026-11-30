@@ -8,6 +8,8 @@ const plan = await readFile(new URL('./survey-plan.mjs', import.meta.url), 'utf8
 const projectStore = await readFile(new URL('./project-store.mjs', import.meta.url), 'utf8');
 const viteConfig = await readFile(new URL('./vite.config.js', import.meta.url), 'utf8');
 const mainEntry = await readFile(new URL('./main.jsx', import.meta.url), 'utf8');
+const cloudSync = await readFile(new URL('./cloud-sync.mjs', import.meta.url), 'utf8');
+
 
 test('React workspace imports the multi-layer and polyline drawing API', () => {
   assert.match(app, /createPolylineAnnotation/);
@@ -258,4 +260,40 @@ test('saved project list hydrates from IndexedDB when the app starts', () => {
   assert.match(startupLoad, /setStorageAvailable\(true\)/);
   assert.match(startupLoad, /return \(\) => \{ cancelled = true; \}/);
   assert.match(startupLoad, /Could not load saved projects:/);
+});
+
+
+test('Cloudflare sync workspace exposes authenticated login, local-to-cloud sync and remote restore', () => {
+  assert.match(app, /activeTab === 'cloud'/);
+  assert.match(app, /Cloudflare Access login/);
+  assert.match(app, /syncCurrentProjectToCloud/);
+  assert.match(app, /syncAllLocalProjectsToCloud/);
+  assert.match(app, /pullSelectedCloudProject/);
+  assert.match(app, /cloudLoginUrl\(\)/);
+  assert.match(app, /cloudLogoutUrl\(\)/);
+});
+
+test('Cloud project updates require conflict-aware timestamps and do not silently replace newer cloud copies', () => {
+  assert.match(app, /expectedUpdatedAt/);
+  assert.match(app, /SYNC_CONFLICT/);
+  assert.match(app, /localTime <= remoteProjectTime/);
+  assert.match(app, /sameCloudProjectContent/);
+  assert.match(app, /Pull the cloud version or compare backups/);
+});
+
+test('Cloud sync client sends same-origin authenticated requests without caching private API responses', () => {
+  assert.match(cloudSync, /credentials: 'same-origin'/);
+  assert.match(cloudSync, /cache: 'no-store'/);
+  assert.match(cloudSync, /cf-access/i);
+  assert.match(cloudSync, /export function getCurrentUser/);
+  assert.match(cloudSync, /export async function listCloudProjects/);
+  assert.match(cloudSync, /export function updateCloudProject/);
+});
+
+test('Private project file UI can back up JSON and draft PDFs and download stored files', () => {
+  assert.match(app, /uploadCurrentBackupToCloud/);
+  assert.match(app, /uploadCurrentPdfToCloud/);
+  assert.match(app, /downloadSelectedCloudFile/);
+  assert.match(cloudSync, /export function uploadCloudFile/);
+  assert.match(cloudSync, /export async function downloadCloudFile/);
 });
