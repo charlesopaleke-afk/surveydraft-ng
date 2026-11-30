@@ -284,7 +284,7 @@ test('Cloud project updates require conflict-aware timestamps and do not silentl
 test('Cloud sync client sends same-origin authenticated requests without caching private API responses', () => {
   assert.match(cloudSync, /credentials: 'same-origin'/);
   assert.match(cloudSync, /cache: 'no-store'/);
-  assert.match(cloudSync, /cf-access/i);
+  assert.match(cloudSync, /cdn-cgi\\/access\\/login/);\n  assert.match(cloudSync, /cdn-cgi\\/access\\/logout/);
   assert.match(cloudSync, /export function getCurrentUser/);
   assert.match(cloudSync, /export async function listCloudProjects/);
   assert.match(cloudSync, /export function updateCloudProject/);
