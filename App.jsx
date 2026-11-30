@@ -635,6 +635,28 @@ export default function App() {
     return JSON.stringify(stripTimestamp(local)) === JSON.stringify(stripTimestamp(remote));
   };
 
+  const currentProjectInput = () => ({
+    id: activeProjectId ?? undefined,
+    name: projectName,
+    unit, crs, crsConfirmed, points, annotations,
+    planDetails, pageSize, planScale, templateId, planTitle, scaleFactorNote,
+    includeCoordinateSchedule, planOffsetXmm, planOffsetYmm, layers: drawingLayers
+  });
+
+  const getCurrentProjectRecord = async () => {
+    const input = currentProjectInput();
+    if (activeProjectId) {
+      try {
+        const existing = await getProject(activeProjectId);
+        const comparison = { ...input, createdAt: existing.createdAt, updatedAt: existing.updatedAt };
+        if (sameCloudProjectContent(comparison, existing)) return existing;
+      } catch {
+        // Create the local record below if the active project cannot be found.
+      }
+    }
+    return saveProject(input);
+  };
+
   const syncOneProject = async localRecord => {
     const projects = await listCloudProjects();
     const remote = projects.find(project => project.id === localRecord.id);
@@ -665,16 +687,7 @@ export default function App() {
     setCloudBusy(true);
     setCloudError('');
     try {
-      const localRecord = await saveProject({
-        id: activeProjectId ?? undefined,
-        name: projectName,
-        unit,
-        crs,
-        crsConfirmed,
-        points,
-        annotations,
-        planDetails, pageSize, planScale, templateId, planTitle, scaleFactorNote, includeCoordinateSchedule, planOffsetXmm, planOffsetYmm, layers: drawingLayers
-      });
+      const localRecord = await getCurrentProjectRecord();
       setActiveProjectId(localRecord.id);
       setSelectedProjectId(localRecord.id);
       await refreshSavedProjects();
@@ -773,13 +786,7 @@ export default function App() {
     setCloudBusy(true);
     setCloudError('');
     try {
-      const localRecord = await saveProject({
-        id: activeProjectId ?? undefined,
-        name: projectName,
-        unit, crs, crsConfirmed, points, annotations,
-        planDetails, pageSize, planScale, templateId, planTitle, scaleFactorNote,
-        includeCoordinateSchedule, planOffsetXmm, planOffsetYmm, layers: drawingLayers
-      });
+      const localRecord = await getCurrentProjectRecord();
       setActiveProjectId(localRecord.id);
       await syncOneProject(localRecord);
       const json = serializeProjectBackup(localRecord);
@@ -804,13 +811,7 @@ export default function App() {
       if (!planModel || planModel.error || !planModel.fit?.fits) {
         throw new Error(planModel?.error ?? 'A valid plan layout that fits the selected sheet is required.');
       }
-      const localRecord = await saveProject({
-        id: activeProjectId ?? undefined,
-        name: projectName,
-        unit, crs, crsConfirmed, points, annotations,
-        planDetails, pageSize, planScale, templateId, planTitle, scaleFactorNote,
-        includeCoordinateSchedule, planOffsetXmm, planOffsetYmm, layers: drawingLayers
-      });
+      const localRecord = await getCurrentProjectRecord();
       setActiveProjectId(localRecord.id);
       await syncOneProject(localRecord);
       const bytes = buildSurveyPlanPdf(planModel);
