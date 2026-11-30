@@ -90,3 +90,43 @@
 .auto-save-note.pending,.auto-save-note.saving{color:#8a641e}
 .auto-save-note.saved{color:#28764f}
 .auto-save-note.error{color:#a34841}
+
+
+/* Cloudflare Access and private project synchronization */
+.cloud-status-pill{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px;border-radius:999px;font-size:9px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;background:#eef2f3;color:#62747d}
+.cloud-status-pill.connected{background:#e5f3eb;color:#23734b}
+.cloud-status-pill.signed-out,.cloud-status-pill.setup-required,.cloud-status-pill.error{background:#f8ecea;color:#a64e45}
+.cloud-status-pill.checking{background:#f8f1df;color:#8a6827}
+.cloud-account-body{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:14px;border:1px solid #e4ebed;border-radius:9px;background:#fbfcfc}
+.cloud-account-body>div:first-child{display:grid;gap:5px;min-width:0}
+.cloud-account-body strong{font-size:13px;color:#284552;overflow-wrap:anywhere}
+.cloud-account-body small,.cloud-files-heading small{font-size:10px;line-height:1.5;color:#778b94}
+.cloud-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.cloud-actions .button{white-space:nowrap}
+.cloud-sync-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:14px 0}
+.cloud-sync-summary>div{display:grid;gap:3px;padding:12px;border:1px solid #e5ecee;border-radius:8px;background:#fbfcfc}
+.cloud-sync-summary strong{font-size:20px;line-height:1.1;color:#244b40;font-variant-numeric:tabular-nums}
+.cloud-sync-summary small{font-size:9px;color:#7b8d94}
+.cloud-notice{margin:12px 0;padding:10px 12px;border-left:3px solid #2e8057;background:#f3f8f5;color:#345b4b;font-size:11px;line-height:1.5}
+.cloud-project-list{display:grid;gap:7px;margin:14px 0}
+.cloud-project-row{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:11px 12px;border:1px solid #e3eaec;border-radius:8px;background:#fff;text-align:left;cursor:pointer}
+.cloud-project-row.selected{border-color:#39815d;background:#f2f8f4;box-shadow:inset 3px 0 #2e8057}
+.cloud-project-row>span:first-child{display:grid;gap:4px;min-width:0}
+.cloud-project-row strong,.cloud-file-row strong{font-size:11px;color:#294954;overflow-wrap:anywhere}
+.cloud-project-row small,.cloud-file-row small{font-size:9px;color:#819198}
+.cloud-project-arrow{font-size:21px;color:#759087}
+.cloud-file-actions{padding:12px 0;border-top:1px solid #edf1f2;border-bottom:1px solid #edf1f2}
+.cloud-files-list{display:grid;gap:8px;margin-top:13px}
+.cloud-files-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.cloud-files-heading strong{font-size:11px;color:#36525d}
+.cloud-file-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid #e4ebed;border-radius:8px;background:#fbfcfc}
+.cloud-file-row>span{display:grid;gap:4px;min-width:0}
+.cloud-file-row .button{min-height:29px;padding:5px 9px;font-size:10px}
+@media(max-width:760px){
+  .cloud-account-body{align-items:stretch;flex-direction:column}
+  .cloud-sync-summary{gap:6px}
+  .cloud-sync-summary>div{padding:9px}
+  .cloud-sync-summary strong{font-size:17px}
+  .cloud-sync-actions .button,.cloud-file-actions .button{flex:1 1 auto}
+  .cloud-file-row{align-items:flex-start}
+}
