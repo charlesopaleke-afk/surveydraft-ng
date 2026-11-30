@@ -890,9 +890,11 @@ export default function App() {
   }, []);
 
   const startNewProject = async () => {
-    if (activeProjectId) {
-      try { await saveProject({ ...currentProjectInput(), status: 'draft' }); }
-      catch (error) { setMessage('Could not preserve the current project before starting a new one: ' + error.message); return; }
+    if (activeProjectId || points.length || annotations.length || sheetText.length || projectName !== 'Untitled survey project') {
+      try {
+        await saveProject({ ...currentProjectInput(), id: activeProjectId ?? undefined, status: 'draft' });
+        await refreshSavedProjects();
+      } catch (error) { setMessage('Could not preserve the current project before starting a new one: ' + error.message); return; }
     }
     setActiveProjectId(null); setSelectedProjectId(''); setProjectStatus('in-progress');
     setProjectName('Untitled survey project'); setPoints([]); replaceAnnotationState([]);
@@ -938,12 +940,14 @@ export default function App() {
       const record = await getProject(selectedProjectId);
       setActiveProjectId(record.id);
       setProjectName(record.name);
+      setProjectStatus(record.status ?? 'in-progress');
       setUnit(record.unit);
       setCrs(record.crs);
       setCrsConfirmed(record.crsConfirmed);
       setPoints(record.points);
       replaceAnnotationState(record.annotations ?? []);
       setDrawingLayers(normalizeDrawingLayers(record.layers));
+      setSheetText(Array.isArray(record.sheetText) ? record.sheetText : []); setSelectedSheetTextId('');
       setPlanDetails(record.planDetails ?? { propertyOwner: '', locality: '', lga: '', state: '', surveyorName: '', surveyorRegistration: '', planNumber: '', surveyDate: '' });
       setPageSize(record.pageSize ?? 'A4');
       setPlanScale(String(record.planScale ?? 500)); setTemplateId(record.templateId ?? 'standard'); setPlanTitle(record.planTitle ?? 'SURVEY PLAN'); setScaleFactorNote(record.scaleFactorNote ?? ''); setIncludeCoordinateSchedule(record.includeCoordinateSchedule !== false); setPlanOffsetXmm(String(record.planOffsetXmm ?? 0)); setPlanOffsetYmm(String(record.planOffsetYmm ?? 0));
@@ -974,6 +978,7 @@ export default function App() {
       const json = serializeProjectBackup({
         id: activeProjectId ?? undefined,
         name: projectName,
+        status: projectStatus,
         unit,
         crs,
         crsConfirmed,
