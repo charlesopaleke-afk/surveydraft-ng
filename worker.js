@@ -108,6 +108,8 @@ export function validateProjectPayload(project) {
   if (!Number.isInteger(project.schemaVersion) || project.schemaVersion < 1 || project.schemaVersion > 100) return "Project schema version is invalid.";
   if (project.points.some(point =>
     !point || typeof point !== "object" ||
+    point.easting === "" || point.northing === "" ||
+    point.easting === null || point.northing === null ||
     !Number.isFinite(Number(point.easting)) ||
     !Number.isFinite(Number(point.northing))
   )) return "Project contains invalid coordinate values.";
