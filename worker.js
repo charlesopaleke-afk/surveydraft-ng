@@ -1,3 +1,5 @@
+import { createRemoteJWKSet, jwtVerify } from "jose";
+
 const SECURITY_HEADERS = {
   "Cache-Control": "no-store",
   "X-Content-Type-Options": "nosniff",
@@ -11,7 +13,20 @@ const MAX_PROJECT_POINTS = 10000;
 const MAX_PROJECT_ANNOTATIONS = 5000;
 const MAX_FILE_BYTES = 24 * 1024 * 1024;
 
-let jwksCache = { uri: "", keys: [], expiresAt: 0 };
+let accessJwks = { teamDomain: "", keySet: null };
+
+function getAccessJwks(teamDomain) {
+  if (accessJwks.teamDomain !== teamDomain || !accessJwks.keySet) {
+    accessJwks = {
+      teamDomain,
+      keySet: createRemoteJWKSet(
+        new URL(teamDomain + "/cdn-cgi/access/certs"),
+        { cacheMaxAge: 60 * 60 * 1000, cooldownDuration: 30 * 1000, timeoutDuration: 5000 }
+      )
+    };
+  }
+  return accessJwks.keySet;
+}
 
 function json(data, status = 200, extraHeaders = {}) {
   return Response.json(data, {
@@ -24,43 +39,6 @@ function apiError(status, code, message, details = {}) {
   return json({ error: message, code, ...details }, status);
 }
 
-function decodeBase64Url(value) {
-  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
-  const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "=");
-  return Uint8Array.from(atob(padded), character => character.charCodeAt(0));
-}
-
-function decodeJwtPart(value) {
-  const bytes = decodeBase64Url(value);
-  return JSON.parse(new TextDecoder().decode(bytes));
-}
-
-async function getAccessKeys(teamDomain) {
-  const uri = teamDomain + "/cdn-cgi/access/certs";
-  if (jwksCache.uri === uri && jwksCache.expiresAt > Date.now()) {
-    return jwksCache.keys;
-  }
-
-  const response = await fetch(uri, {
-    headers: { Accept: "application/json" },
-    signal: AbortSignal.timeout(5000)
-  });
-  if (!response.ok) throw new Error("Cloudflare Access public keys are unavailable.");
-
-  const document = await response.json();
-  if (!Array.isArray(document.keys) || document.keys.length === 0) {
-    throw new Error("Cloudflare Access public key set is invalid.");
-  }
-
-  jwksCache = {
-    uri,
-    keys: document.keys.filter(key => key.kty === "RSA" && key.alg === "RS256" && key.kid),
-    expiresAt: Date.now() + 60 * 60 * 1000
-  };
-  if (!jwksCache.keys.length) throw new Error("No supported Cloudflare Access signing key was found.");
-  return jwksCache.keys;
-}
-
 export async function verifyAccessIdentity(request, env) {
   const rawTeamDomain = String(env.ACCESS_TEAM_DOMAIN || "").trim().replace(/\/+$/, "");
   const audience = String(env.ACCESS_AUD || "").trim();
@@ -70,94 +48,26 @@ export async function verifyAccessIdentity(request, env) {
 
   let teamUrl;
   try {
-    teamUrl = new URL(rawTeamDomain);
-  } catch {
-    return { ok: false, status: 503, code: "AUTH_CONFIGURATION_INVALID" };
-  }
-  if (
-    teamUrl.protocol !== "https:" ||
-    !teamUrl.hostname.endsWith(".cloudflareaccess.com") ||
-    teamUrl.pathname !== "/" ||
-    teamUrl.search ||
-    teamUrl.hash
-  ) {
-    return { ok: false, status: 503, code: "AUTH_CONFIGURATION_INVALID" };
-  }
-  const teamDomain = teamUrl.origin;
-
-  const token = request.headers.get("cf-access-jwt-assertion");
-  if (!token) return { ok: false, status: 401, code: "AUTH_REQUIRED" };
-
-  try {
-    const parts = token.split(".");
-    if (parts.length !== 3 || parts.some(part => !part)) throw new Error("Invalid token format.");
-
-    const header = decodeJwtPart(parts[0]);
-    const claims = decodeJwtPart(parts[1]);
-    if (header.alg !== "RS256" || typeof header.kid !== "string") {
-      throw new Error("Unsupported token signing algorithm.");
-    }
-
-    const now = Math.floor(Date.now() / 1000);
-    const audiences = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
+    const { payload } = await jwtVerify(token, getAccessJwks(teamDomain), {
+      issuer: teamDomain,
+      audience,
+      algorithms: ["RS256"],
+      clockTolerance: 60
+    });
     if (
-      claims.iss !== teamDomain ||
-      !audiences.includes(audience) ||
-      !Number.isFinite(claims.exp) ||
-      claims.exp <= now ||
-      (Number.isFinite(claims.nbf) && claims.nbf > now + 60) ||
-      (Number.isFinite(claims.iat) && claims.iat > now + 60) ||
-      typeof claims.sub !== "string" ||
-      !claims.sub ||
-      typeof claims.email !== "string" ||
-      !claims.email.includes("@")
+      typeof payload.sub !== "string" ||
+      !payload.sub ||
+      typeof payload.email !== "string" ||
+      !payload.email.includes("@")
     ) {
-      throw new Error("Token claims are invalid.");
-    }
-
-    const keys = await getAccessKeys(teamDomain);
-    const jwk = keys.find(key => key.kid === header.kid);
-    if (!jwk) {
-      jwksCache.expiresAt = 0;
-      const refreshed = await getAccessKeys(teamDomain);
-      const replacement = refreshed.find(key => key.kid === header.kid);
-      if (!replacement) throw new Error("Token signing key was not found.");
-      const cryptoKey = await crypto.subtle.importKey(
-        "jwk",
-        replacement,
-        { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
-        false,
-        ["verify"]
-      );
-      const valid = await crypto.subtle.verify(
-        "RSASSA-PKCS1-v1_5",
-        cryptoKey,
-        decodeBase64Url(parts[2]),
-        new TextEncoder().encode(parts[0] + "." + parts[1])
-      );
-      if (!valid) throw new Error("Token signature is invalid.");
-    } else {
-      const cryptoKey = await crypto.subtle.importKey(
-        "jwk",
-        jwk,
-        { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
-        false,
-        ["verify"]
-      );
-      const valid = await crypto.subtle.verify(
-        "RSASSA-PKCS1-v1_5",
-        cryptoKey,
-        decodeBase64Url(parts[2]),
-        new TextEncoder().encode(parts[0] + "." + parts[1])
-      );
-      if (!valid) throw new Error("Token signature is invalid.");
+      throw new Error("Verified Access identity is incomplete.");
     }
 
     return {
       ok: true,
       user: {
-        id: claims.sub,
-        email: claims.email.trim().toLowerCase()
+        id: payload.sub,
+        email: payload.email.trim().toLowerCase()
       }
     };
   } catch {
