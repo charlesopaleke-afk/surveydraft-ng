@@ -1280,7 +1280,7 @@ export default function App() {
         <section className="saved-project-strip">
           <div>
             <strong>Local project storage</strong>
-            <small>{storageAvailable ? 'Projects are saved only in this browser until cloud sync is implemented.' : 'Browser storage is unavailable in this context.'}</small>
+            <small>{storageAvailable ? 'Projects are saved locally first. Use the Cloud Sync workspace to copy them to your private Cloudflare account.' : 'Browser storage is unavailable in this context.'}</small>
             <small className={'auto-save-note ' + autoSaveStatus} role="status" title={autoSaveError}>
               {!activeProjectId ? 'Save this project once to enable automatic saving.' :
                 autoSaveStatus === 'pending' ? 'Changes detected · auto-save in progress…' :
@@ -1618,7 +1618,7 @@ export default function App() {
 
         {activeTab === 'projects' && (
           <section className="panel projects-panel">
-            <div className="panel-heading"><div><strong>Saved survey projects</strong><small>Local browser storage · cloud synchronization is not connected yet</small></div><span className="live-pill">{savedProjects.length} saved</span></div>
+            <div className="panel-heading"><div><strong>Saved survey projects</strong><small>Local browser storage · Cloudflare sync is available in the Cloud Sync workspace</small></div><span className="live-pill">{savedProjects.length} saved</span></div>
             {savedProjects.length === 0 ? <p className="subtle-text">No projects have been saved in this browser. Use “Save locally” to store the current draft.</p> :
               <div className="saved-project-list">{savedProjects.map(project => <div className="saved-project-row" key={project.id}>
                 <div><strong>{project.name}</strong><small>{project.pointCount} coordinate points · Updated {new Date(project.updatedAt).toLocaleString()}</small></div>
@@ -1627,7 +1627,7 @@ export default function App() {
                   <button className="button danger" onClick={async () => { if (!window.confirm('Delete ' + project.name + ' from this browser?')) return; await deleteProject(project.id); if (activeProjectId === project.id) setActiveProjectId(null); setSavedProjects(await listProjects()); setMessage('Project deleted.'); }}>Delete</button>
                 </div>
               </div>)}</div>}
-            <div className="project-storage-note">Projects are stored on this device and browser only. Clearing browser data can remove them. Export a JSON backup for portability. Cloud backup will be added with the Cloudflare storage milestone.</div>
+            <div className="project-storage-note">Local projects remain available offline on this browser. Use Cloud Sync to copy project records and private PDF/JSON backups to Cloudflare. Keep a separate backup for important field work.</div>
           </section>
         )}
         {activeTab === 'traverse' && (
