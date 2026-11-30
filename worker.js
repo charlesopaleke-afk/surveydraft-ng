@@ -40,13 +40,32 @@ function apiError(status, code, message, details = {}) {
 }
 
 export async function verifyAccessIdentity(request, env) {
-  const rawTeamDomain = String(env.ACCESS_TEAM_DOMAIN || "").trim().replace(/\/+$/, "");
+  const rawTeamDomain = String(env.ACCESS_TEAM_DOMAIN || "").trim().replace(/\\/+$/, "");
   const audience = String(env.ACCESS_AUD || "").trim();
   if (!rawTeamDomain || !audience) {
     return { ok: false, status: 503, code: "AUTH_NOT_CONFIGURED" };
   }
 
   let teamUrl;
+  try {
+    teamUrl = new URL(rawTeamDomain);
+  } catch {
+    return { ok: false, status: 503, code: "AUTH_CONFIGURATION_INVALID" };
+  }
+  if (
+    teamUrl.protocol !== "https:" ||
+    !teamUrl.hostname.endsWith(".cloudflareaccess.com") ||
+    teamUrl.pathname !== "/" ||
+    teamUrl.search ||
+    teamUrl.hash
+  ) {
+    return { ok: false, status: 503, code: "AUTH_CONFIGURATION_INVALID" };
+  }
+  const teamDomain = teamUrl.origin;
+
+  const token = request.headers.get("cf-access-jwt-assertion");
+  if (!token) return { ok: false, status: 401, code: "AUTH_REQUIRED" };
+
   try {
     const { payload } = await jwtVerify(token, getAccessJwks(teamDomain), {
       issuer: teamDomain,
