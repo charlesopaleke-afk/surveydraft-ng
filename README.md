@@ -138,8 +138,8 @@ Do not introduce `src/`, `docs/`, `specs/`, `components/`, `assets/`, `public/` 
 4. Add coordinate-anchored roads and drawing annotations.
 5. Add drawing annotations and configurable layout templates.
 6. Build a true-scale vector PDF export.
-7. Add Cloudflare Worker API, D1 and R2 bindings for cloud projects and private files.
-8. Connect GitHub to Workers Builds and verify production/preview deployments.
+7. Implement authenticated cloud project sync endpoints with D1 ownership checks and R2 private-file storage after R2 activation.
+8. Add conflict-safe local-to-cloud synchronization while keeping IndexedDB available offline.
 9. Validate all computation and PDF outputs against independent benchmark cases reviewed by licensed surveyors.
 
 ## Professional-use notice
@@ -210,4 +210,4 @@ npm test
 npm run build
 ```
 
-The production build command runs the Node.js test suite first and only invokes Vite when the tests pass. `npm run verify` is an alias for the same combined check. Configure a future Cloudflare Workers Build command as `npm run build` so an approved deployment build also runs the computation and layout tests. A separate Cloudflare Pages project is currently connected to GitHub for QA preview deployments; production deployments are disabled. This repository intentionally stays flat, so no nested GitHub Actions workflow directory has been added.
+The production build command runs the Node.js test suite first and only invokes Vite when the tests pass. `npm run verify` is an alias for the same combined check. The GitHub-linked Cloudflare Workers Build is configured to run `npm run build` and `npx wrangler deploy` on pushes to `main`; the deployed Worker is available on its `workers.dev` subdomain. The older Cloudflare Pages QA preview remains separate and unchanged. The Workers Build API currently reports branch/PR previews disabled. This repository intentionally stays flat, so no nested GitHub Actions workflow directory has been added.
