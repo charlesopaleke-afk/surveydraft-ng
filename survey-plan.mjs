@@ -100,7 +100,8 @@ export function createSurveyPlanModel({
   scaleFactorNote = '',
   includeCoordinateSchedule = true,
   placement = {},
-  layers = DEFAULT_DRAWING_LAYERS
+  layers = DEFAULT_DRAWING_LAYERS,
+  sheetText = []
 } = {}) {
   if (!Array.isArray(points)) throw new TypeError('Survey plan needs a coordinate point array.');
   if (!SURVEY_PAGE_SIZES_MM[pageSize]) throw new TypeError('Choose A4 or A3 paper size.');
@@ -297,6 +298,11 @@ export function createSurveyPlanModel({
     addText(commands, block.x + block.width - 3, block.y + 1.5, 'SCALE FACTOR / VECTOR NOTE: ' + scaleFactorNote, 4.2, { align: 'right', color: COLORS.muted });
   }
 
+  for (const item of (Array.isArray(sheetText) ? sheetText : [])) {
+    if (!String(item?.text ?? '').trim()) continue;
+    commands.push({ type: 'sheetText', ...item });
+  }
+
   return {
     pageSize,
     page,
@@ -339,6 +345,12 @@ export function renderSurveyPlanSvg(model) {
     }
     if (command.type === 'circle') {
       return '<circle cx="' + command.x + '" cy="' + (page.height - command.y) + '" r="' + command.radius + '" fill="' + (command.fill ?? 'none') + '" stroke="' + (command.stroke ?? 'none') + '" stroke-width="' + (command.lineWidth ?? 0.2) + '"/>';
+    }
+    if (command.type === 'sheetText') {
+      const anchor = command.align === 'center' ? 'middle' : command.align === 'right' ? 'end' : 'start';
+      const y = page.height - command.yMm;
+      const transform = 'rotate(' + (-Number(command.rotationDeg || 0)) + ' ' + command.xMm + ' ' + y + ')';
+      return '<text data-sheet-text-id="' + escapeXml(command.id) + '" x="' + command.xMm + '" y="' + y + '" text-anchor="' + anchor + '" font-family="' + escapeXml(command.fontFamily || 'Arial, sans-serif') + '" font-size="' + Number(command.fontSizeMm || 3) + '" font-weight="' + (command.bold ? '700' : '400') + '" font-style="' + (command.italic ? 'italic' : 'normal') + '" fill="' + escapeXml(command.color || COLORS.ink) + '" transform="' + transform + '">' + escapeXml(command.text) + '</text>';
     }
     if (command.type === 'text') {
       const anchor = command.align === 'center' ? 'middle' : command.align === 'right' ? 'end' : 'start';
@@ -416,6 +428,17 @@ export function buildSurveyPlanPdf(model) {
         pdfNumber(x + k) + ' ' + pdfNumber(y - r) + ' ' + pdfNumber(x + r) + ' ' + pdfNumber(y - k) + ' ' + pdfNumber(x + r) + ' ' + pdfNumber(y) + ' c'
       );
       commands.push(item.fill && item.stroke ? 'B' : item.fill ? 'f' : 'S', 'Q');
+    } else if (item.type === 'sheetText') {
+      const font = item.bold ? 'F2' : 'F1';
+      const size = Number(item.fontSizeMm || 3) * mmToPt;
+      const safe = pdfString(item.text);
+      const width = pdfSafeText(item.text).length * size * 0.5;
+      const x = item.align === 'center' ? Number(item.xMm) * mmToPt - width / 2 : item.align === 'right' ? Number(item.xMm) * mmToPt - width : Number(item.xMm) * mmToPt;
+      const y = Number(item.yMm) * mmToPt;
+      const angle = Number(item.rotationDeg || 0) * Math.PI / 180;
+      const c = Math.cos(angle), s = Math.sin(angle);
+      commands.push('BT', '/' + font + ' ' + pdfNumber(size) + ' Tf', pdfColor(item.color || COLORS.ink));
+      commands.push(pdfNumber(c) + ' ' + pdfNumber(s) + ' ' + pdfNumber(-s) + ' ' + pdfNumber(c) + ' ' + pdfNumber(x) + ' ' + pdfNumber(y) + ' Tm', safe + ' Tj', 'ET');
     } else if (item.type === 'text') {
       const font = item.bold ? 'F2' : 'F1';
       const size = item.size;

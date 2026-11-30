@@ -22,6 +22,7 @@ import {
   screenPointToDrawingCoordinate
 } from './drawing.mjs';
 import { createSurveyPlanModel, renderSurveyPlanSvg, buildSurveyPlanPdf, SURVEY_PLAN_TEMPLATES } from './survey-plan.mjs';
+import { createSheetText, detectSheetTextCollisions } from './sheet-text.mjs';
 import {
   saveProject,
   listProjects,
@@ -374,6 +375,9 @@ export default function App() {
   const [includeCoordinateSchedule, setIncludeCoordinateSchedule] = useState(true);
   const [planOffsetXmm, setPlanOffsetXmm] = useState('0');
   const [planOffsetYmm, setPlanOffsetYmm] = useState('0');
+  const [sheetText, setSheetText] = useState([]);
+  const [selectedSheetTextId, setSelectedSheetTextId] = useState('');
+  const [newSheetTextValue, setNewSheetTextValue] = useState('FIELD NOTE');
   const [lineCategory, setLineCategory] = useState('road');
   const [lineLabel, setLineLabel] = useState('EXISTING ROAD');
   const [lineStyle, setLineStyle] = useState('dashed');
@@ -559,10 +563,10 @@ export default function App() {
     try { return createSurveyPlanModel({
       points, annotations, layers: drawingLayers, unit, pageSize, scale: planScale, crs, crsConfirmed, details: planDetails,
       templateId, planTitle, scaleFactorNote, includeCoordinateSchedule,
-      placement: { xMm: planOffsetXmm, yMm: planOffsetYmm }
+      placement: { xMm: planOffsetXmm, yMm: planOffsetYmm }, sheetText
     }); }
     catch (error) { return { error: error.message }; }
-  }, [summary, points, annotations, drawingLayers, unit, pageSize, planScale, crs, crsConfirmed, planDetails, templateId, planTitle, scaleFactorNote, includeCoordinateSchedule, planOffsetXmm, planOffsetYmm]);
+  }, [summary, points, annotations, drawingLayers, unit, pageSize, planScale, crs, crsConfirmed, planDetails, templateId, planTitle, scaleFactorNote, includeCoordinateSchedule, planOffsetXmm, planOffsetYmm, sheetText]);
   const planSvgUrl = useMemo(() => planModel && !planModel.error
     ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(renderSurveyPlanSvg(planModel))
     : '', [planModel]);
@@ -640,7 +644,7 @@ export default function App() {
     name: projectName,
     unit, crs, crsConfirmed, points, annotations,
     planDetails, pageSize, planScale, templateId, planTitle, scaleFactorNote,
-    includeCoordinateSchedule, planOffsetXmm, planOffsetYmm, layers: drawingLayers
+    includeCoordinateSchedule, planOffsetXmm, planOffsetYmm, layers: drawingLayers, sheetText
   });
 
   const getCurrentProjectRecord = async () => {
@@ -761,6 +765,7 @@ export default function App() {
       setPoints(record.points);
       replaceAnnotationState(record.annotations ?? []);
       setDrawingLayers(normalizeDrawingLayers(record.layers));
+      setSheetText(Array.isArray(record.sheetText) ? record.sheetText : []); setSelectedSheetTextId('');
       setPlanDetails(record.planDetails ?? { propertyOwner: '', locality: '', lga: '', state: '', surveyorName: '', surveyorRegistration: '', planNumber: '', surveyDate: '' });
       setPageSize(record.pageSize ?? 'A4');
       setPlanScale(String(record.planScale ?? 500));
@@ -889,7 +894,7 @@ export default function App() {
         crsConfirmed,
         points,
         annotations,
-        planDetails, pageSize, planScale, templateId, planTitle, scaleFactorNote, includeCoordinateSchedule, planOffsetXmm, planOffsetYmm, layers: drawingLayers
+        planDetails, pageSize, planScale, templateId, planTitle, scaleFactorNote, includeCoordinateSchedule, planOffsetXmm, planOffsetYmm, layers: drawingLayers, sheetText
       });
       setActiveProjectId(record.id);
       setSelectedProjectId(record.id);
@@ -953,7 +958,7 @@ export default function App() {
         crsConfirmed,
         points,
         annotations,
-        planDetails, pageSize, planScale, templateId, planTitle, scaleFactorNote, includeCoordinateSchedule, planOffsetXmm, planOffsetYmm, layers: drawingLayers
+        planDetails, pageSize, planScale, templateId, planTitle, scaleFactorNote, includeCoordinateSchedule, planOffsetXmm, planOffsetYmm, layers: drawingLayers, sheetText
       });
       const blob = new Blob([json], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
@@ -1500,6 +1505,25 @@ export default function App() {
                 <label>Vertical page shift (mm)<input type="number" step="0.5" value={planOffsetYmm} onChange={event => setPlanOffsetYmm(event.target.value)} /></label>
                 <label className="plan-checkbox"><input type="checkbox" checked={includeCoordinateSchedule} onChange={event => setIncludeCoordinateSchedule(event.target.checked)} /> Include coordinate schedule on PDF</label>
               </div>
+              <section className="sheet-text-editor">
+                <div className="sheet-text-heading"><strong>Custom sheet text</strong><small>Paper-space labels · position in millimetres</small></div>
+                <div className="sheet-text-add">
+                  <label>Text to add<input value={newSheetTextValue} onChange={event => setNewSheetTextValue(event.target.value)} placeholder="Enter a note or label" /></label>
+                  <button className="button secondary" onClick={() => { try { const item = createSheetText({ text: newSheetTextValue, xMm: 40, yMm: 40 }); setSheetText(current => [...current, item]); setSelectedSheetTextId(item.id); } catch (error) { setMessage(error.message); } }}>+ Add text</button>
+                </div>
+                {sheetText.length > 0 && <div className="sheet-text-list">{sheetText.map(item => <button key={item.id} type="button" className={selectedSheetTextId === item.id ? 'sheet-text-item selected' : 'sheet-text-item'} onClick={() => setSelectedSheetTextId(item.id)}><span>{item.text}</span><small>{item.xMm.toFixed(1)}, {item.yMm.toFixed(1)} mm · {item.rotationDeg}°</small></button>)}</div>}
+                {sheetText.find(item => item.id === selectedSheetTextId) && (() => { const item = sheetText.find(entry => entry.id === selectedSheetTextId); const update = (key, value) => setSheetText(current => current.map(entry => entry.id === item.id ? { ...entry, [key]: value } : entry)); return <div className="sheet-text-properties">
+                  <label>Text<input value={item.text} onChange={event => update('text', event.target.value)} /></label>
+                  <label>X (mm)<input type="number" step="0.5" value={item.xMm} onChange={event => update('xMm', Number(event.target.value))} /></label>
+                  <label>Y (mm)<input type="number" step="0.5" value={item.yMm} onChange={event => update('yMm', Number(event.target.value))} /></label>
+                  <label>Rotation (°)<input type="number" step="1" value={item.rotationDeg} onChange={event => update('rotationDeg', Number(event.target.value))} /></label>
+                  <label>Font size (mm)<input type="number" min="0.5" step="0.5" value={item.fontSizeMm} onChange={event => update('fontSizeMm', Number(event.target.value))} /></label>
+                  <label>Colour<input type="color" value={item.color} onChange={event => update('color', event.target.value)} /></label>
+                  <label className="sheet-text-checkbox"><input type="checkbox" checked={item.bold} onChange={event => update('bold', event.target.checked)} /> Bold</label>
+                  <button className="button danger" onClick={() => { setSheetText(current => current.filter(entry => entry.id !== item.id)); setSelectedSheetTextId(''); }}>Delete text</button>
+                </div>; })()}
+                {planModel && !planModel.error && (() => { const warnings = detectSheetTextCollisions(sheetText, [], planModel.page); return warnings.length ? <p className="sheet-text-warning">{warnings.length} text layout warning(s): {warnings.map(w => w.message).join(' ')}</p> : <p className="sheet-text-ok">No custom-text overlaps or page-margin overflow detected.</p>; })()}
+              </section>
               {planModel?.error && <p className="error-text">{planModel.error}</p>}
               {planModel && !planModel.error && (
                 <div className={planModel.fit.fits ? 'plan-fit-status fit' : 'plan-fit-status no-fit'}>
@@ -1639,7 +1663,7 @@ export default function App() {
               <div className="saved-project-list">{savedProjects.map(project => <div className="saved-project-row" key={project.id}>
                 <div><strong>{project.name}</strong><small>{project.pointCount} coordinate points · Updated {new Date(project.updatedAt).toLocaleString()}</small></div>
                 <div className="saved-project-actions">
-                  <button className="button secondary" onClick={() => { setSelectedProjectId(project.id); getProject(project.id).then(record => { setActiveProjectId(record.id); setProjectName(record.name); setUnit(record.unit); setCrs(record.crs); setCrsConfirmed(record.crsConfirmed); setPoints(record.points); replaceAnnotationState(record.annotations ?? []); setDrawingLayers(normalizeDrawingLayers(record.layers)); setPlanDetails(record.planDetails ?? { propertyOwner: '', locality: '', lga: '', state: '', surveyorName: '', surveyorRegistration: '', planNumber: '', surveyDate: '' }); setPageSize(record.pageSize ?? 'A4'); setPlanScale(String(record.planScale ?? 500)); setTemplateId(record.templateId ?? 'standard'); setPlanTitle(record.planTitle ?? 'SURVEY PLAN'); setScaleFactorNote(record.scaleFactorNote ?? ''); setIncludeCoordinateSchedule(record.includeCoordinateSchedule !== false); setPlanOffsetXmm(String(record.planOffsetXmm ?? 0)); setPlanOffsetYmm(String(record.planOffsetYmm ?? 0)); setMessage('Opened local project: ' + record.name + '.'); }).catch(error => setMessage(error.message)); }}>Open</button>
+                  <button className="button secondary" onClick={() => { setSelectedProjectId(project.id); getProject(project.id).then(record => { setActiveProjectId(record.id); setProjectName(record.name); setUnit(record.unit); setCrs(record.crs); setCrsConfirmed(record.crsConfirmed); setPoints(record.points); replaceAnnotationState(record.annotations ?? []); setDrawingLayers(normalizeDrawingLayers(record.layers)); setSheetText(Array.isArray(record.sheetText) ? record.sheetText : []); setSelectedSheetTextId(''); setPlanDetails(record.planDetails ?? { propertyOwner: '', locality: '', lga: '', state: '', surveyorName: '', surveyorRegistration: '', planNumber: '', surveyDate: '' }); setPageSize(record.pageSize ?? 'A4'); setPlanScale(String(record.planScale ?? 500)); setTemplateId(record.templateId ?? 'standard'); setPlanTitle(record.planTitle ?? 'SURVEY PLAN'); setScaleFactorNote(record.scaleFactorNote ?? ''); setIncludeCoordinateSchedule(record.includeCoordinateSchedule !== false); setPlanOffsetXmm(String(record.planOffsetXmm ?? 0)); setPlanOffsetYmm(String(record.planOffsetYmm ?? 0)); setMessage('Opened local project: ' + record.name + '.'); }).catch(error => setMessage(error.message)); }}>Open</button>
                   <button className="button danger" onClick={async () => { if (!window.confirm('Delete ' + project.name + ' from this browser?')) return; await deleteProject(project.id); if (activeProjectId === project.id) setActiveProjectId(null); setSavedProjects(await listProjects()); setMessage('Project deleted.'); }}>Delete</button>
                 </div>
               </div>)}</div>}
