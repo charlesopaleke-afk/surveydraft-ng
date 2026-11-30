@@ -1562,7 +1562,7 @@ export default function App() {
               <div className="plan-settings">
                 <label>Template profile<select value={templateId} onChange={event => setTemplateId(event.target.value)}>{Object.values(SURVEY_PLAN_TEMPLATES).map(template => <option key={template.id} value={template.id}>{template.label}</option>)}</select></label>
                 <label>Plan title<input value={planTitle} onChange={event => setPlanTitle(event.target.value)} placeholder="SURVEY PLAN" /></label>
-                <label>Paper size<select value={pageSize} onChange={event => setPageSize(event.target.value)}><option value="A4">A4 landscape · 297 × 210 mm</option><option value="A3">A3 landscape · 420 × 297 mm</option></select></label>
+                <label>Paper size<select value={pageSize} onChange={event => setPageSize(event.target.value)}><option value="A4">A4 portrait · 297 × 210 mm</option><option value="A3">A3 portrait · 420 × 297 mm</option></select></label>
                 <label>Plot scale<select value={planScale} onChange={event => setPlanScale(event.target.value)}>{['250','500','1000','2000','2500','5000','10000'].map(value => <option key={value} value={value}>1:{value}</option>)}</select></label>
                 <label>Property owner<input value={planDetails.propertyOwner} onChange={event => updatePlanDetail('propertyOwner', event.target.value)} placeholder="Name of owner / applicant" /></label>
                 <label>Locality / town<input value={planDetails.locality} onChange={event => updatePlanDetail('locality', event.target.value)} placeholder="Village, town or layout" /></label>
@@ -1622,7 +1622,7 @@ export default function App() {
               <p className="subtle-text">The schedule uses the coordinates currently entered in the project. It does not transform, adjust or correct them.</p>
             </section>
             <section className="panel plan-preview-panel">
-              <div className="panel-heading"><div><strong>Survey plan sheet preview</strong><small>{pageSize} landscape · millimetre page model · grid north</small></div><span className="live-pill">1:{planScale}</span></div>
+              <div className="panel-heading"><div><strong>Survey plan sheet preview</strong><small>{pageSize} portrait · millimetre page model · grid north</small></div><span className="live-pill">1:{planScale}</span></div>
               {planSvgMarkup ? <div className="plan-preview-canvas sheet-text-drag-canvas" role="group" aria-label="Interactive survey plan sheet preview. Drag custom text to reposition it." onPointerDown={startSheetTextDrag} onPointerMove={moveSheetTextDrag} onPointerUp={endSheetTextDrag} onPointerCancel={endSheetTextDrag} dangerouslySetInnerHTML={{ __html: planSvgMarkup }} /> : <p className="subtle-text">Resolve the coordinate inputs to generate the plan sheet preview.</p>}
               <p className="plan-review-note">Draft layout only. It does not create a professional signature, SURCON seal or certification. Confirm the jurisdiction-specific title block, coordinate reference, calculations and all annotations with the responsible licensed surveyor before use.</p>
             </section>
