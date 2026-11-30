@@ -368,14 +368,16 @@ test('survey sheet uses physical millimetres at the selected scale', async () =>
     crs: 'UTM Zone 31N', crsConfirmed: true
   });
   assert.equal(model.fit.fits, true);
+  assert.equal(model.page.width, 210);
+  assert.equal(model.page.height, 297);
   assert.ok(Math.abs((model.parcelPagePoints[1].x - model.parcelPagePoints[0].x) - 40) < 1e-8);
   const svg = renderSurveyPlanSvg(model);
   assert.ok(svg.includes(model.result.segments[0].quadrantBearing));
   const pdf = buildSurveyPlanPdf(model);
   assert.equal(new TextDecoder().decode(pdf.slice(0, 8)), '%PDF-1.4');
   const pdfText = new TextDecoder().decode(pdf);
-  assert.match(pdfText, /\/MediaBox \[0 0 841\.8898 595\.2756\]/);
-  assert.match(pdfText, /DRAFT FOR PROFESSIONAL REVIEW/);
+  assert.match(pdfText, /\/MediaBox \[0 0 595\.2756 841\.8898\]/);
+  assert.match(pdfText, /DRAFT - NOT FOR LODGEMENT OR CERTIFICATION/);
 });
 
 test('survey sheet blocks export rather than auto-shrinking at an unfit scale', async () => {
@@ -414,8 +416,8 @@ test('survey plan templates configure title block profiles and editable headings
   const compact = createSurveyPlanModel({ points: square, unit: 'm', templateId: 'compact', planTitle: 'BOUNDARY SURVEY' });
   const expanded = createSurveyPlanModel({ points: square, unit: 'm', templateId: 'expanded' });
   assert.equal(compact.templateId, 'compact');
-  assert.equal(compact.template.titleBlockHeight, 23);
-  assert.equal(expanded.template.titleBlockHeight, 32);
+  assert.equal(compact.template.titleBlockHeight, 32);
+  assert.equal(expanded.template.titleBlockHeight, 42);
   assert.ok(compact.commands.some(command => command.type === 'text' && command.text === 'BOUNDARY SURVEY'));
   assert.throws(() => createSurveyPlanModel({ points: square, templateId: 'unregistered' }), /supported survey-plan template/);
 });
@@ -453,6 +455,28 @@ test('coordinate schedule prints the entered point IDs and coordinate headings',
   assert.ok(labels.includes('NORTHING (m)'));
   assert.ok(labels.includes('BM-01'));
   assert.ok(labels.includes('BM-04'));
+});
+
+test('collision-aware parcel labels stay separated for 4, 8, 15 and 30 point plans', async () => {
+  const { createSurveyPlanModel } = await import('./survey-plan.mjs');
+  for (const count of [4, 8, 15, 30]) {
+    const points = Array.from({ length: count }, (_, index) => {
+      const angle = (Math.PI * 2 * index) / count;
+      return { id: 'P' + (index + 1), beaconId: 'BM-' + String(index + 1).padStart(2, '0'), easting: Math.cos(angle) * 18, northing: Math.sin(angle) * 18 };
+    });
+    const model = createSurveyPlanModel({ points, unit: 'm', pageSize: 'A3', scale: 1000, includeCoordinateSchedule: true });
+    assert.equal(model.annotationLayout.collisionAware, true);
+    const boxes = model.annotationLayout.occupiedLabelBoxes;
+    for (let i = 0; i < boxes.length; i += 1) {
+      for (let j = i + 1; j < boxes.length; j += 1) {
+        const a = boxes[i], b = boxes[j];
+        const overlaps = a.left < b.right + 0.65 && a.right + 0.65 > b.left && a.bottom < b.top + 0.65 && a.top + 0.65 > b.bottom;
+        assert.equal(overlaps, false, count + ' point plan has overlapping annotation boxes');
+      }
+    }
+    assert.equal(model.fit.labelsFit, model.annotationLayout.unresolvedLabels === 0);
+    if (model.annotationLayout.unresolvedLabels > 0) assert.equal(model.fit.fits, false);
+  }
 });
 
 test('coordinate schedule refuses over 30 vertices instead of silently omitting points', async () => {
