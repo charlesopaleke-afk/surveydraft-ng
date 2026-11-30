@@ -127,7 +127,7 @@ test('feet input is labelled as square feet without conversion', () => {
 });
 
 test('CSV importer recognises Easting and Northing headers with units', () => {
-  const csv = 'Easting (m),Northing (m)\\n529626,782884\\n529606,782873\\n529589,782869\\n529577,782895';
+  const csv = 'Easting (m),Northing (m)\n529626,782884\n529606,782873\n529589,782869\n529577,782895';
   const result = parseCoordinateCsv(csv);
   assert.equal(result.points.length, 4);
   assert.equal(result.points[0].easting, 529626);
