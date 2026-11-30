@@ -306,7 +306,19 @@ export function createSurveyPlanModel({
   return {
     pageSize,
     page,
-    textObstacles: [{ id: 'title-block', label: 'Survey plan title block', bounds: { left: block.x, right: block.x + block.width, bottom: page.height - block.y - block.height, top: page.height - block.y } }],
+    textObstacles: [
+      { id: 'title-block', label: 'Survey plan title block', bounds: { left: block.x, right: block.x + block.width, bottom: page.height - block.y - block.height, top: page.height - block.y } },
+      ...commands.filter(command => command.type === 'text' && String(command.text ?? '').trim()).map((command, index) => {
+        const sizeMm = Number(command.size) * 25.4 / 72;
+        const width = Math.max(sizeMm * 0.6, String(command.text).length * sizeMm * 0.58);
+        const left = command.align === 'center' ? command.x - width / 2 : command.align === 'right' ? command.x - width : command.x;
+        return {
+          id: 'layout-text-' + index,
+          label: String(command.text).slice(0, 80),
+          bounds: { left, right: left + width, bottom: command.y - sizeMm * 1.25, top: command.y }
+        };
+      })
+    ],
     layers: normalizeDrawingLayers(layers),
     templateId,
     template,
