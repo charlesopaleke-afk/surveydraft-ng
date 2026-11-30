@@ -1595,7 +1595,7 @@ export default function App() {
                   <label className="sheet-text-checkbox"><input type="checkbox" checked={item.bold} onChange={event => update('bold', event.target.checked)} /> Bold</label>
                   <button className="button danger" onClick={() => { setSheetText(current => current.filter(entry => entry.id !== item.id)); setSelectedSheetTextId(''); }}>Delete text</button>
                 </div>; })()}
-                {planModel && !planModel.error && (() => { const warnings = detectSheetTextCollisions(sheetText, [], planModel.page); return warnings.length ? <p className="sheet-text-warning">{warnings.length} text layout warning(s): {warnings.map(w => w.message).join(' ')}</p> : <p className="sheet-text-ok">No custom-text overlaps or page-margin overflow detected.</p>; })()}
+                {planModel && !planModel.error && (() => { const warnings = detectSheetTextCollisions(sheetText, planModel.textObstacles ?? [], planModel.page); return warnings.length ? <p className="sheet-text-warning">{warnings.length} text layout warning(s): {warnings.map(w => w.message).join(' ')}</p> : <p className="sheet-text-ok">No custom-text overlaps or page-margin overflow detected.</p>; })()}
               </section>
               {planModel?.error && <p className="error-text">{planModel.error}</p>}
               {planModel && !planModel.error && (
@@ -1624,7 +1624,7 @@ export default function App() {
             </section>
             <section className="panel plan-preview-panel">
               <div className="panel-heading"><div><strong>Survey plan sheet preview</strong><small>{pageSize} landscape · millimetre page model · grid north</small></div><span className="live-pill">1:{planScale}</span></div>
-              {planSvgMarkup ? <div className="plan-preview-canvas sheet-text-drag-canvas" onPointerDown={startSheetTextDrag} onPointerMove={moveSheetTextDrag} onPointerUp={endSheetTextDrag} onPointerCancel={endSheetTextDrag} dangerouslySetInnerHTML={{ __html: planSvgMarkup }} /> : <p className="subtle-text">Resolve the coordinate inputs to generate the plan sheet preview.</p>}
+              {planSvgMarkup ? <div className="plan-preview-canvas sheet-text-drag-canvas" role="group" aria-label="Interactive survey plan sheet preview. Drag custom text to reposition it." onPointerDown={startSheetTextDrag} onPointerMove={moveSheetTextDrag} onPointerUp={endSheetTextDrag} onPointerCancel={endSheetTextDrag} dangerouslySetInnerHTML={{ __html: planSvgMarkup }} /> : <p className="subtle-text">Resolve the coordinate inputs to generate the plan sheet preview.</p>}
               <p className="plan-review-note">Draft layout only. It does not create a professional signature, SURCON seal or certification. Confirm the jurisdiction-specific title block, coordinate reference, calculations and all annotations with the responsible licensed surveyor before use.</p>
             </section>
           </>

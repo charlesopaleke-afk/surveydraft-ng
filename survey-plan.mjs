@@ -306,6 +306,7 @@ export function createSurveyPlanModel({
   return {
     pageSize,
     page,
+    textObstacles: [{ id: 'title-block', label: 'Survey plan title block', bounds: { left: block.x, right: block.x + block.width, bottom: page.height - block.y - block.height, top: page.height - block.y } }],
     layers: normalizeDrawingLayers(layers),
     templateId,
     template,
