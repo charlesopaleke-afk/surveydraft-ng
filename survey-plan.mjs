@@ -442,7 +442,7 @@ export function buildSurveyPlanPdf(model) {
       );
       commands.push(item.fill && item.stroke ? 'B' : item.fill ? 'f' : 'S', 'Q');
     } else if (item.type === 'sheetText') {
-      const font = item.bold ? 'F2' : 'F1';
+      const font = item.bold ? (item.italic ? 'F4' : 'F2') : (item.italic ? 'F3' : 'F1');
       const size = Number(item.fontSizeMm || 3) * mmToPt;
       const safe = pdfString(item.text);
       const width = pdfSafeText(item.text).length * size * 0.5;
@@ -470,9 +470,11 @@ export function buildSurveyPlanPdf(model) {
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
     '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + pdfNumber(pageWidth) + ' ' + pdfNumber(pageHeight) + '] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + pdfNumber(pageWidth) + ' ' + pdfNumber(pageHeight) + '] /Resources << /Font << /F1 4 0 R /F2 5 0 R /F3 6 0 R /F4 7 0 R >> >> /Contents 8 0 R >>',
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Oblique /Encoding /WinAnsiEncoding >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-BoldOblique /Encoding /WinAnsiEncoding >>',
     '<< /Length ' + streamLength + ' >>\nstream\n' + stream + 'endstream'
   ];
   let pdf = '%PDF-1.4\n% SurveyDraft NG vector drawing\n';
