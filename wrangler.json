@@ -16,5 +16,11 @@
       "database_name": "surveydraft-ng-db",
       "database_id": "5c8d88cc-73b2-4501-a83a-f07b82ee6695"
     }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "FILES",
+      "id": "9fead7e306dc4d9d8094b98ed2688865"
+    }
   ]
 }
