@@ -86,6 +86,29 @@ function addText(commands, x, y, text, size = 6, options = {}) {
   }
 }
 
+function textBounds(x, y, text, size, align = 'center') {
+  const height = size * 25.4 / 72 * 1.35;
+  const width = Math.max(height * 0.7, String(text).length * size * 25.4 / 72 * 0.58);
+  const left = align === 'left' ? x : align === 'right' ? x - width : x - width / 2;
+  return { left, right: left + width, bottom: y - height, top: y + height * 0.2 };
+}
+function overlaps(a, b, gap = 0.65) {
+  return a.left < b.right + gap && a.right + gap > b.left && a.bottom < b.top + gap && a.top + gap > b.bottom;
+}
+function addPlacedLabel(commands, occupied, frame, candidates, text, size, options = {}) {
+  if (!String(text ?? '').trim()) return false;
+  for (const candidate of candidates) {
+    const bounds = textBounds(candidate.x, candidate.y, text, size, candidate.align ?? 'center');
+    const inside = bounds.left >= frame.x + 1 && bounds.right <= frame.x + frame.width - 1 && bounds.bottom >= frame.y + 1 && bounds.top <= frame.y + frame.height - 1;
+    if (inside && !occupied.some(box => overlaps(bounds, box))) {
+      addText(commands, candidate.x, candidate.y, text, size, { ...options, align: candidate.align ?? 'center' });
+      occupied.push(bounds);
+      return true;
+    }
+  }
+  return false;
+}
+
 export function createSurveyPlanModel({
   points,
   annotations = [],
@@ -187,21 +210,30 @@ export function createSurveyPlanModel({
   // Coordinate-to-paper conversion is fixed by the selected scale. It is never auto-fitted.
   const parcelPagePoints = result.points.map(projectToPage);
   commands.push({ type: 'polyline', points: [...parcelPagePoints, parcelPagePoints[0]], stroke: COLORS.blue, lineWidth: 0.55, fill: null });
+  const occupiedLabelBoxes = [];
+  let unresolvedLabelCount = 0;
+  const labelCandidates = (x, y, radius) => [
+    { x, y: y + radius, align: 'center' }, { x: x + radius, y, align: 'left' },
+    { x, y: y - radius, align: 'center' }, { x: x - radius, y, align: 'right' },
+    { x: x + radius, y: y + radius, align: 'left' }, { x: x - radius, y: y + radius, align: 'right' },
+    { x: x + radius, y: y - radius, align: 'left' }, { x: x - radius, y: y - radius, align: 'right' }
+  ];
   parcelPagePoints.forEach((point, index) => {
     const source = result.points[index];
     commands.push({ type: 'circle', x: point.x, y: point.y, radius: 0.85, stroke: COLORS.blue, fill: COLORS.white, lineWidth: 0.35 });
     const beacon = String(source.beaconId || source.id || ('P' + (index + 1)));
-    addText(commands, point.x + 1.6, point.y + 2.1, beacon, 6.2, { bold: true, color: COLORS.blue });
+    if (!addPlacedLabel(commands, occupiedLabelBoxes, frame, labelCandidates(point.x, point.y, 3.4), beacon, 5.2, { bold: true, color: COLORS.blue })) unresolvedLabelCount += 1;
     const next = parcelPagePoints[(index + 1) % parcelPagePoints.length];
     const segment = result.segments[index];
-    const dx = next.x - point.x;
-    const dy = next.y - point.y;
+    const dx = next.x - point.x, dy = next.y - point.y;
     const length = Math.hypot(dx, dy) || 1;
-    const offset = 2.2;
-    const midX = (point.x + next.x) / 2 - (dy / length) * offset;
-    const midY = (point.y + next.y) / 2 + (dx / length) * offset;
-    addText(commands, midX, midY + 1.5, fmt(segment.distance, 2) + ' ' + unit, 5.1, { align: 'center', color: COLORS.ink });
-    addText(commands, midX, midY - 1.4, segment.quadrantBearing ?? '', 4.4, { align: 'center', color: COLORS.muted });
+    const nx = -dy / length, ny = dx / length;
+    const midX = (point.x + next.x) / 2, midY = (point.y + next.y) / 2;
+    const offsets = [3.2, -3.2, 5.2, -5.2, 7.2, -7.2, 9.2, -9.2];
+    const distanceCandidates = offsets.map(offset => ({ x: midX + nx * offset, y: midY + ny * offset, align: 'center' }));
+    if (!addPlacedLabel(commands, occupiedLabelBoxes, frame, distanceCandidates, fmt(segment.distance, 2) + ' ' + unit, 4.7, { color: COLORS.ink })) unresolvedLabelCount += 1;
+    const bearingCandidates = offsets.map(offset => ({ x: midX + nx * offset, y: midY + ny * offset - 2.5, align: 'center' }));
+    if (!addPlacedLabel(commands, occupiedLabelBoxes, frame, bearingCandidates, segment.quadrantBearing ?? '', 4.1, { color: COLORS.muted })) unresolvedLabelCount += 1;
   });
 
   if (scheduleGroupCount && scheduleFits) {
@@ -326,6 +358,7 @@ export function createSurveyPlanModel({
     scaleFactorNote: String(scaleFactorNote || ''),
     includeCoordinateSchedule: scheduleEnabled,
     schedule: { enabled: scheduleEnabled, groups: scheduleGroupCount, rowsPerGroup: scheduleRows, fits: scheduleFits, heightMm: scheduleHeight },
+    annotationLayout: { labelsPlaced: result.points.length * 3 - unresolvedLabelCount, labelsExpected: result.points.length * 3, unresolvedLabels: unresolvedLabelCount, collisionAware: true },
     placement: { xMm: offsetXmm, yMm: offsetYmm },
     scale: denominator,
     unit,
@@ -400,6 +433,7 @@ function pdfNumber(value) {
 
 export function buildSurveyPlanPdf(model) {
   if (!model?.fit?.fits) throw new Error('The selected parcel and annotations do not fit this sheet at the chosen scale. Select a larger sheet or a smaller plotted scale.');
+  if ((model.annotationLayout?.unresolvedLabels ?? 0) > 0) throw new Error('Some parcel labels could not be placed without collisions. Choose A3, use a smaller plotted scale, or adjust the parcel placement before exporting.');
   const mmToPt = 72 / 25.4;
   const commands = [];
   const circleK = 0.5522847498;
