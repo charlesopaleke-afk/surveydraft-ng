@@ -237,7 +237,7 @@ export function createSurveyPlanModel({
     if (!addPlacedLabel(commands, occupiedLabelBoxes, labelFrame, bearingCandidates, segment.quadrantBearing ?? '', 4.1, { color: COLORS.muted })) unresolvedLabelCount += 1;
   });
 
-  if (scheduleGroupCount && scheduleFits) {
+  fit.labelsFit = unresolvedLabelCount === 0;\n  fit.fits = fit.fits && fit.labelsFit;\n\n  if (scheduleGroupCount && scheduleFits) {
     const scheduleWidth = frame.width - 16;
     const groupWidth = scheduleWidth / scheduleGroupCount;
     const rowHeight = 3.4;
