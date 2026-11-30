@@ -26,3 +26,9 @@ test('custom sheet text collision analysis includes layout obstacles',()=>{
   const t=createSheetText({text:'TITLE',xMm:20,yMm:20});
   assert.ok(detectSheetTextCollisions([t],[{id:'block',label:'Title block',left:15,right:60,bottom:10,top:25}],{width:297,height:210}).some(w=>w.type==='overlap'));
 });
+
+test('invalid stored text geometry and malformed layout obstacles are ignored safely',()=>{
+  assert.equal(estimateSheetTextBounds({text:'BAD',xMm:NaN,yMm:2,fontSizeMm:3}),null);
+  const text=createSheetText({id:'valid',text:'VALID',xMm:30,yMm:30});
+  assert.doesNotThrow(()=>detectSheetTextCollisions([text],[null,{}, {left:0,right:NaN,bottom:0,top:10}],{width:297,height:210}));
+});
