@@ -20,7 +20,7 @@ The goal is to reduce repetitive drafting work: import coordinates, validate the
 - Automated checks: 50 computation/drawing tests in `computation.test.mjs` and 30 React app-contract tests in `app-contract.test.mjs` (80 total). Run `npm test`; independent survey benchmark review remains outstanding.
 - PWA user interface: initial coordinate-entry and plotting workspace implemented; Vite copies the root service worker, manifest and app icon to stable URLs in production output and versions its offline cache from the built HTML fingerprint. Saved projects reload into the list at startup; saved project edits auto-save after an 800 ms idle debounce.
 - A4/A3 landscape sheet preview and vector PDF renderer implemented; independent physical-scale validation and licensed-surveyor template review remain outstanding
-- Cloudflare QA: an isolated GitHub-linked Pages preview is deployed for testing; production deployments are disabled. The planned Workers, D1 and R2 resources are not yet provisioned.
+- Cloudflare QA: an isolated GitHub-linked Pages preview is deployed for testing; production deployments are disabled. Workers migration foundation has been committed to the root (`worker.js`, `wrangler.json` and `surveydraft-schema.sql`). A D1 database was provisioned; R2 activation is pending account enablement. The current Pages preview remains unchanged.
 - Regulatory and template validation: requires review by practising licensed surveyors and relevant authorities
 
 The earlier UI prototype is a proof of concept, not the production computation or PDF engine. Do not treat its sample coordinates or outputs as actual survey work.
@@ -71,7 +71,7 @@ Cloudflare is the planned hosting and backend platform.
 
 ### Cloudflare implementation approach
 
-- The current QA site is a temporary Cloudflare Pages preview only. The intended production architecture remains Workers with Static Assets; no production Worker, D1 database or R2 bucket has been provisioned.
+- The current QA site remains the existing Pages preview. A root-level Workers Static Assets configuration and health-only API Worker have been committed. A D1 database exists but is not yet bound to a deployed Worker. R2 is blocked until the account enables R2.
 - Keep the API under the same application origin, using routes such as `/api/projects` and `/api/exports`.
 - Keep IndexedDB as the offline/local workspace. D1 and R2 provide cloud persistence and file storage when authenticated synchronization is implemented.
 - Do not store binary PDFs or large uploaded files in D1; use R2 for objects and D1 for searchable metadata.
