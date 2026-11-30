@@ -1529,6 +1529,92 @@ export default function App() {
         )}
 
 
+        {activeTab === 'cloud' && (
+          <>
+            <section className="panel cloud-account-panel">
+              <div className="panel-heading">
+                <div><strong>Cloudflare Access login</strong><small>Private workspace · sign-in restricted to your verified Cloudflare account email</small></div>
+                <span className={'cloud-status-pill ' + cloudStatus}>
+                  {cloudStatus === 'connected' ? 'Authenticated' :
+                    cloudStatus === 'checking' ? 'Checking…' :
+                    cloudStatus === 'signed-out' ? 'Sign-in required' :
+                    cloudStatus === 'setup-required' ? 'Setup required' : 'Connection issue'}
+                </span>
+              </div>
+              <div className="cloud-account-body">
+                <div>
+                  <strong>{cloudUser?.email ?? 'No active Cloudflare session'}</strong>
+                  <small>{cloudStatus === 'connected'
+                    ? 'Your identity is verified by Cloudflare Access. Your cloud records are isolated by this account identity.'
+                    : cloudError || 'Checking your Cloudflare Access session.'}</small>
+                </div>
+                <div className="cloud-actions">
+                  {cloudStatus === 'connected'
+                    ? <button type="button" className="button secondary" onClick={() => window.location.assign(cloudLogoutUrl())}>Sign out</button>
+                    : <button type="button" className="button primary" onClick={() => window.location.assign(cloudLoginUrl())}>Sign in with Cloudflare</button>}
+                  <button type="button" className="button secondary" disabled={cloudBusy || cloudStatus === 'checking'} onClick={refreshCloudSession}>Check connection</button>
+                </div>
+              </div>
+              {cloudStatus === 'connected' && <p className="success-text">Your session is active. Cloud project records and uploaded files are private to your authenticated identity.</p>}
+              {cloudStatus === 'setup-required' && <p className="error-text">Cloudflare Access environment settings are not configured. The app will keep cloud APIs locked until authentication is ready.</p>}
+              {cloudError && cloudStatus !== 'connected' && <p className="error-text">{cloudError}</p>}
+            </section>
+
+            <section className="panel cloud-projects-panel">
+              <div className="panel-heading">
+                <div><strong>Project synchronization</strong><small>IndexedDB remains your offline workspace. Cloud sync is an explicit action.</small></div>
+                <span className="live-pill">{cloudProjects.length} cloud projects</span>
+              </div>
+              <div className="cloud-sync-summary">
+                <div><strong>{savedProjects.length}</strong><small>Local projects</small></div>
+                <div><strong>{cloudProjects.length}</strong><small>Cloud projects</small></div>
+                <div><strong>24 MiB</strong><small>Maximum per uploaded file</small></div>
+              </div>
+              <div className="cloud-actions cloud-sync-actions">
+                <button type="button" className="button primary" disabled={cloudStatus !== 'connected' || cloudBusy} onClick={syncCurrentProjectToCloud}>
+                  {cloudBusy ? 'Working…' : 'Sync current project'}
+                </button>
+                <button type="button" className="button secondary" disabled={cloudStatus !== 'connected' || cloudBusy || savedProjects.length === 0} onClick={syncAllLocalProjectsToCloud}>Sync all local projects</button>
+                <button type="button" className="button secondary" disabled={cloudStatus !== 'connected' || cloudBusy} onClick={refreshCloudProjects}>Refresh cloud list</button>
+              </div>
+              <p className="cloud-notice" role="status">{cloudNotice}</p>
+              {cloudError && cloudStatus === 'connected' && <p className="error-text">{cloudError}</p>}
+              <div className="cloud-project-list">
+                {cloudProjects.length === 0
+                  ? <p className="subtle-text">{cloudStatus === 'connected' ? 'No cloud projects yet. Save a project locally, then choose Sync current project.' : 'Sign in to view your private cloud projects.'}</p>
+                  : cloudProjects.map(project => (
+                    <button
+                      type="button"
+                      key={project.id}
+                      className={'cloud-project-row ' + (cloudSelectedProjectId === project.id ? 'selected' : '')}
+                      onClick={() => setCloudSelectedProjectId(project.id)}
+                    >
+                      <span><strong>{project.name}</strong><small>{project.project?.points?.length ?? 0} coordinate points · Updated {new Date(project.updatedAt).toLocaleString()}</small></span>
+                      <span className="cloud-project-arrow">›</span>
+                    </button>
+                  ))}
+              </div>
+              <div className="cloud-actions cloud-file-actions">
+                <button type="button" className="button secondary" disabled={cloudStatus !== 'connected' || cloudBusy || !cloudSelectedProjectId} onClick={pullSelectedCloudProject}>Download selected cloud project</button>
+                <button type="button" className="button secondary" disabled={cloudStatus !== 'connected' || cloudBusy || !activeProjectId} onClick={uploadCurrentBackupToCloud}>Back up current project JSON</button>
+                <button type="button" className="button secondary" disabled={cloudStatus !== 'connected' || cloudBusy || !activeProjectId || !planModel || !!planModel.error || !planModel.fit?.fits} onClick={uploadCurrentPdfToCloud}>Upload current draft PDF</button>
+                <button type="button" className="button secondary" disabled={cloudStatus !== 'connected' || cloudBusy || !cloudSelectedProjectId} onClick={() => refreshCloudFiles().catch(error => setCloudError(error.message))}>Refresh files</button>
+              </div>
+              <div className="cloud-files-list">
+                <div className="cloud-files-heading"><strong>Private project files</strong><small>{cloudFiles.length} files in selected cloud project</small></div>
+                {cloudFiles.length === 0
+                  ? <p className="subtle-text">No files listed. Select a cloud project and refresh its files, or upload a PDF/JSON backup from the current project.</p>
+                  : cloudFiles.map(file => (
+                    <div className="cloud-file-row" key={file.id}>
+                      <span><strong>{file.file_name || 'Survey file'}</strong><small>{file.mime_type} · {(file.file_size / 1024).toFixed(1)} KB · {new Date(file.created_at).toLocaleString()}</small></span>
+                      <button type="button" className="button secondary" onClick={() => downloadSelectedCloudFile(file)}>Download</button>
+                    </div>
+                  ))}
+              </div>
+            </section>
+          </>
+        )}
+
         {activeTab === 'projects' && (
           <section className="panel projects-panel">
             <div className="panel-heading"><div><strong>Saved survey projects</strong><small>Local browser storage · cloud synchronization is not connected yet</small></div><span className="live-pill">{savedProjects.length} saved</span></div>
