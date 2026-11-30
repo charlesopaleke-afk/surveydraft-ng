@@ -23,6 +23,8 @@ export function estimateSheetTextBounds(item, options = {}) {
   const text = String(item?.text ?? '');
   const size = Number(item?.fontSizeMm ?? 3);
   if (!text.trim() || !Number.isFinite(size) || size <= 0) return null;
+  const xMm = Number(item?.xMm), yMm = Number(item?.yMm), rotationDeg = Number(item?.rotationDeg ?? 0);
+  if (!Number.isFinite(xMm) || !Number.isFinite(yMm) || !Number.isFinite(rotationDeg)) return null;
   const width = Math.max(size * 0.6, text.length * size * 0.58);
   const height = size * 1.25;
   const align = item.align ?? 'left';
@@ -30,11 +32,13 @@ export function estimateSheetTextBounds(item, options = {}) {
   const right = left + width;
   const bottom = -height;
   const top = 0;
-  const angle = (Number(item.rotationDeg ?? 0) + Number(options.rotationOffsetDeg ?? 0)) * Math.PI / 180;
+  const offset = Number(options.rotationOffsetDeg ?? 0);
+  if (!Number.isFinite(offset)) return null;
+  const angle = (rotationDeg + offset) * Math.PI / 180;
   const cos = Math.cos(angle), sin = Math.sin(angle);
   const corners = [[left,bottom],[left,top],[right,bottom],[right,top]].map(([x,y]) => ({
-    x: Number(item.xMm) + x*cos - y*sin,
-    y: Number(item.yMm) + x*sin + y*cos
+    x: xMm + x*cos - y*sin,
+    y: yMm + x*sin + y*cos
   }));
   return {
     corners,
@@ -47,7 +51,10 @@ export function detectSheetTextCollisions(textItems = [], obstacles = [], page =
   const items = (Array.isArray(textItems) ? textItems : []).map(item => ({item,bounds:estimateSheetTextBounds(item)})).filter(x=>x.bounds);
   const rectangles = [
     ...items.map(({item,bounds})=>({id:item.id,label:item.text,kind:'text',bounds})),
-    ...(Array.isArray(obstacles)?obstacles:[]).map(o=>({id:o.id,label:o.label ?? o.name ?? 'Sheet element',kind:'layout',bounds:o.bounds ?? o}))
+    ...(Array.isArray(obstacles)?obstacles:[])
+      .map((o,index)=>({id:o?.id ?? 'layout-' + index,label:o?.label ?? o?.name ?? 'Sheet element',kind:'layout',bounds:o?.bounds ?? o}))
+      .filter(o=>o.bounds && ['left','right','bottom','top'].every(key=>Number.isFinite(Number(o.bounds[key]))) && Number(o.bounds.left)<Number(o.bounds.right) && Number(o.bounds.bottom)<Number(o.bounds.top))
+      .map(o=>({...o,bounds:{left:Number(o.bounds.left),right:Number(o.bounds.right),bottom:Number(o.bounds.bottom),top:Number(o.bounds.top)}}))
   ];
   const overlaps=(a,b)=>a.left < b.right && a.right > b.left && a.bottom < b.top && a.top > b.bottom;
   const warnings=[];
