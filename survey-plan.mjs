@@ -2,25 +2,25 @@ import { calculatePolygon } from './geometry.mjs';
 import { getDrawingCoordinates, validateDrawingObjects, drawingLineAppearance, getVisibleDrawingObjects, DEFAULT_DRAWING_LAYERS, normalizeDrawingLayers, getAnnotationLayerId } from './drawing.mjs';
 
 export const SURVEY_PAGE_SIZES_MM = Object.freeze({
-  A4: Object.freeze({ width: 297, height: 210 }),
-  A3: Object.freeze({ width: 420, height: 297 })
+  A4: Object.freeze({ width: 210, height: 297 }),
+  A3: Object.freeze({ width: 297, height: 420 })
 });
 
 export const SURVEY_PLAN_TEMPLATES = Object.freeze({
   standard: Object.freeze({
     id: 'standard', label: 'Nigerian double-border · standard',
     borderColor: '#174e73', outerBorderWidth: 0.45, innerBorderWidth: 0.22,
-    frameBorderWidth: 0.22, titleBlockHeight: 27, titleFontSize: 14
+    frameBorderWidth: 0.22, titleBlockHeight: 36, titleFontSize: 12
   }),
   compact: Object.freeze({
     id: 'compact', label: 'Nigerian double-border · compact',
     borderColor: '#174e73', outerBorderWidth: 0.38, innerBorderWidth: 0.2,
-    frameBorderWidth: 0.2, titleBlockHeight: 23, titleFontSize: 12
+    frameBorderWidth: 0.2, titleBlockHeight: 32, titleFontSize: 10
   }),
   expanded: Object.freeze({
     id: 'expanded', label: 'Nigerian double-border · expanded details',
     borderColor: '#174e73', outerBorderWidth: 0.5, innerBorderWidth: 0.24,
-    frameBorderWidth: 0.25, titleBlockHeight: 32, titleFontSize: 15
+    frameBorderWidth: 0.25, titleBlockHeight: 42, titleFontSize: 13
   })
 });
 
@@ -123,7 +123,7 @@ export function createSurveyPlanModel({
   const template = SURVEY_PLAN_TEMPLATES[templateId];
   if (!template) throw new TypeError('Choose a supported survey-plan template profile.');
   const page = SURVEY_PAGE_SIZES_MM[pageSize];
-  const frame = { x: 20, y: 47, width: page.width - 40, height: page.height - 87 };
+  const frame = { x: 14, y: 53, width: page.width - 28, height: page.height - 99 };
   const scheduleEnabled = includeCoordinateSchedule === true;
   const scheduleGroupCount = scheduleEnabled ? Math.min(3, Math.ceil(result.points.length / 10)) : 0;
   const scheduleRows = scheduleGroupCount ? Math.min(10, Math.ceil(result.points.length / scheduleGroupCount)) : 0;
@@ -175,10 +175,12 @@ export function createSurveyPlanModel({
   // The page and its two-line border are all defined in physical millimetres.
   commands.push({ type: 'rect', x: 5, y: 5, width: page.width - 10, height: page.height - 10, stroke: template.borderColor, lineWidth: template.outerBorderWidth });
   commands.push({ type: 'rect', x: 8, y: 8, width: page.width - 16, height: page.height - 16, stroke: template.borderColor, lineWidth: template.innerBorderWidth });
-  addText(commands, page.width / 2, page.height - 17, String(planTitle || 'SURVEY PLAN').trim().toUpperCase(), template.titleFontSize, { bold: true, align: 'center', color: template.borderColor });
   const location = [normalizedDetails.locality, normalizedDetails.lga, normalizedDetails.state].filter(Boolean).join(', ');
-  addText(commands, page.width / 2, page.height - 25, location ? 'LAND AT ' + location.toUpperCase() : 'LOCATION DETAILS TO BE ENTERED', 7, { bold: true, align: 'center' });
-  addText(commands, page.width / 2, page.height - 32, normalizedDetails.propertyOwner ? 'PROPERTY OWNER: ' + normalizedDetails.propertyOwner : 'PROPERTY OWNER: NOT SPECIFIED', 6.5, { align: 'center' });
+  addText(commands, page.width / 2, page.height - 15, String(planTitle || 'SURVEY PLAN').trim().toUpperCase(), template.titleFontSize, { bold: true, align: 'center', color: template.borderColor });
+  addText(commands, page.width / 2, page.height - 22, 'PLAN SHOWING PROPERTY', 6.5, { align: 'center', color: template.borderColor });
+  addText(commands, page.width / 2, page.height - 29, normalizedDetails.propertyOwner ? 'SAID TO BELONG TO ' + normalizedDetails.propertyOwner.toUpperCase() : 'PROPERTY OWNER: NOT SPECIFIED', 6.2, { bold: true, align: 'center' });
+  addText(commands, page.width / 2, page.height - 36, location ? 'OFF ' + location.toUpperCase() : 'LOCATION DETAILS TO BE ENTERED', 5.8, { align: 'center' });
+  addText(commands, page.width / 2, page.height - 43, 'SCALE 1:' + denominator + '   |   AREA: ' + fmt(result.area, 3) + ' ' + (result.areaUnit ?? (unit === 'm' ? 'SQ. MTS.' : 'SQ. FT.')), 5.8, { bold: true, align: 'center', color: template.borderColor });
 
   commands.push({ type: 'rect', x: frame.x, y: frame.y, width: frame.width, height: frame.height, stroke: template.borderColor, lineWidth: template.frameBorderWidth });
 
@@ -254,13 +256,13 @@ export function createSurveyPlanModel({
   });
 
   // Grid-north indicator.
-  const northX = frame.x + frame.width - 14;
-  const northY = frame.y + frame.height - 23;
-  addText(commands, northX, northY + 18, 'N', 8, { bold: true, align: 'center', color: COLORS.blue });
-  commands.push({ type: 'line', x1: northX, y1: northY, x2: northX, y2: northY + 14, stroke: COLORS.blue, lineWidth: 0.65 });
-  commands.push({ type: 'line', x1: northX, y1: northY + 14, x2: northX - 2.2, y2: northY + 9, stroke: COLORS.blue, lineWidth: 0.65 });
-  commands.push({ type: 'line', x1: northX, y1: northY + 14, x2: northX + 2.2, y2: northY + 9, stroke: COLORS.blue, lineWidth: 0.65 });
-  addText(commands, northX, northY - 4, 'GRID NORTH', 4.6, { align: 'center', color: COLORS.muted });
+  const northX = page.width / 2;
+  const northY = page.height - 66;
+  addText(commands, northX, northY + 10, 'N', 7, { bold: true, align: 'center', color: COLORS.blue });
+  commands.push({ type: 'line', x1: northX, y1: northY - 3, x2: northX, y2: northY + 7, stroke: COLORS.blue, lineWidth: 0.65 });
+  commands.push({ type: 'line', x1: northX, y1: northY + 7, x2: northX - 1.8, y2: northY + 3, stroke: COLORS.blue, lineWidth: 0.65 });
+  commands.push({ type: 'line', x1: northX, y1: northY + 7, x2: northX + 1.8, y2: northY + 3, stroke: COLORS.blue, lineWidth: 0.65 });
+  addText(commands, northX, northY - 6, 'GRID NORTH', 4.2, { align: 'center', color: COLORS.muted });
 
   const barGroundMetres = niceScaleBarDistance(Math.min(30, frame.width / 7) * denominator / 1000);
   const barLength = barGroundMetres * 1000 / denominator;
@@ -274,29 +276,27 @@ export function createSurveyPlanModel({
   addText(commands, barX, barY + 10.5, 'GRAPHICAL SCALE', 4.5, { color: COLORS.muted });
   addText(commands, frame.x + frame.width - 8, frame.y + 8, 'SCALE 1:' + denominator, 6, { bold: true, align: 'right' });
 
-  const block = { x: 14, y: 11, width: page.width - 28, height: template.titleBlockHeight };
-  addText(commands, page.width / 2, block.y + block.height + 3, 'DRAFT FOR PROFESSIONAL REVIEW - NOT FOR LODGEMENT OR CERTIFICATION', 5.5, { bold: true, align: 'center', color: template.borderColor });
-  const splitY = block.y + block.height / 2;
-  const topTextY = block.y + block.height * 0.75;
-  const bottomTextY = block.y + block.height * 0.23;
+  const block = { x: 8, y: 8, width: page.width - 16, height: template.titleBlockHeight };
+  const splitY = block.y + block.height * 0.55;
+  const leftEdge = block.x + block.width * 0.46;
+  const rightEdge = block.x + block.width * 0.68;
   commands.push({ type: 'rect', ...block, stroke: template.borderColor, lineWidth: template.frameBorderWidth + 0.06 });
   commands.push({ type: 'line', x1: block.x, y1: splitY, x2: block.x + block.width, y2: splitY, stroke: template.borderColor, lineWidth: 0.2 });
-  [block.x + block.width / 3, block.x + block.width * 2 / 3].forEach(x => {
-    commands.push({ type: 'line', x1: x, y1: block.y, x2: x, y2: block.y + block.height, stroke: template.borderColor, lineWidth: 0.2 });
-  });
-  const col1 = block.x + 3;
-  const col2 = block.x + block.width / 3 + 3;
-  const col3 = block.x + block.width * 2 / 3 + 3;
-  addText(commands, col1, topTextY, 'PROPERTY OWNER: ' + (normalizedDetails.propertyOwner || 'NOT SPECIFIED'), 5.3, { bold: true });
-  addText(commands, col1, bottomTextY, 'SURVEYOR: ' + (normalizedDetails.surveyorName || 'TO BE COMPLETED'), 5.1);
-  addText(commands, col2, topTextY, 'LOCATION: ' + ([normalizedDetails.locality, normalizedDetails.lga, normalizedDetails.state].filter(Boolean).join(', ') || 'TO BE COMPLETED'), 5.1);
-  addText(commands, col2, bottomTextY, 'REG. NO: ' + (normalizedDetails.surveyorRegistration || 'TO BE VERIFIED'), 5.1);
-  addText(commands, col3, topTextY, 'PLAN NO: ' + (normalizedDetails.planNumber || 'TO BE ASSIGNED'), 5.1);
-  addText(commands, col3, bottomTextY, 'DATE: ' + (normalizedDetails.surveyDate || 'NOT SPECIFIED') + '  |  1:' + denominator + '  |  ' + fmt(result.area, 2) + ' ' + (result.areaUnit ?? (unit === 'm' ? 'm²' : 'ft²')), 4.8);
-  addText(commands, block.x + 2, block.y + 1.5, 'CRS: ' + crs + (crsConfirmed ? ' (USER CONFIRMED)' : ' (UNCONFIRMED)'), 4.3, { color: COLORS.muted });
-  if (String(scaleFactorNote || '').trim()) {
-    addText(commands, block.x + block.width - 3, block.y + 1.5, 'SCALE FACTOR / VECTOR NOTE: ' + scaleFactorNote, 4.2, { align: 'right', color: COLORS.muted });
-  }
+  [leftEdge, rightEdge].forEach(x => commands.push({ type: 'line', x1: x, y1: block.y, x2: x, y2: block.y + block.height, stroke: template.borderColor, lineWidth: 0.2 }));
+  const topY = block.y + block.height * 0.77;
+  const bottomY = block.y + block.height * 0.22;
+  addText(commands, block.x + 2, topY, 'SURVEYOR: ' + (normalizedDetails.surveyorName || 'TO BE COMPLETED'), 4.8, { bold: true });
+  addText(commands, block.x + 2, topY - 4.2, 'REGISTRATION NO: ' + (normalizedDetails.surveyorRegistration || 'TO BE VERIFIED'), 4.1);
+  addText(commands, block.x + 2, bottomY, 'PROPERTY OWNER: ' + (normalizedDetails.propertyOwner || 'NOT SPECIFIED'), 4.2);
+  addText(commands, block.x + 2, bottomY - 4.2, 'LOCATION: ' + ([normalizedDetails.locality, normalizedDetails.lga, normalizedDetails.state].filter(Boolean).join(', ') || 'TO BE COMPLETED'), 4.1);
+  addText(commands, leftEdge + 2, topY, 'PLAN NO.', 4.2, { bold: true });
+  addText(commands, leftEdge + 2, bottomY, normalizedDetails.planNumber || 'TO BE ASSIGNED', 4.5, { bold: true });
+  addText(commands, rightEdge + 2, topY, 'DRAFT COPY', 4.6, { bold: true, align: 'center', color: template.borderColor });
+  addText(commands, rightEdge + 2, bottomY, 'FOR PROFESSIONAL REVIEW', 3.8, { align: 'center' });
+  addText(commands, block.x + 2, block.y + 1.5, 'DATE: ' + (normalizedDetails.surveyDate || 'NOT SPECIFIED') + '  |  SCALE 1:' + denominator + '  |  AREA: ' + fmt(result.area, 2), 3.9, { color: COLORS.muted });
+  addText(commands, block.x + block.width - 2, block.y + 1.5, 'CRS: ' + crs + (crsConfirmed ? ' (CONFIRMED)' : ' (UNCONFIRMED)'), 3.8, { align: 'right', color: COLORS.muted });
+  if (String(scaleFactorNote || '').trim()) addText(commands, page.width / 2, block.y + block.height + 2, 'SCALE FACTOR / VECTOR NOTE: ' + scaleFactorNote, 4, { align: 'center', color: COLORS.muted });
+  addText(commands, page.width / 2, block.y + block.height + 5.5, 'DRAFT - NOT FOR LODGEMENT OR CERTIFICATION', 4.2, { bold: true, align: 'center', color: template.borderColor });
 
   for (const item of (Array.isArray(sheetText) ? sheetText : [])) {
     if (!String(item?.text ?? '').trim()) continue;
