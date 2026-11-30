@@ -95,12 +95,12 @@ function textBounds(x, y, text, size, align = 'center') {
 function overlaps(a, b, gap = 0.65) {
   return a.left < b.right + gap && a.right + gap > b.left && a.bottom < b.top + gap && a.top + gap > b.bottom;
 }
-function addPlacedLabel(commands, occupied, frame, candidates, text, size, options = {}) {
+function distanceToSegment(point, start, end) {\n  const dx = end.x - start.x, dy = end.y - start.y;\n  const lengthSquared = dx * dx + dy * dy || 1;\n  const t = Math.max(0, Math.min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / lengthSquared));\n  return Math.hypot(point.x - (start.x + t * dx), point.y - (start.y + t * dy));\n}\nfunction addPlacedLabel(commands, occupied, frame, candidates, text, size, options = {}, segments = []) {
   if (!String(text ?? '').trim()) return false;
   for (const candidate of candidates) {
     const bounds = textBounds(candidate.x, candidate.y, text, size, candidate.align ?? 'center');
     const inside = bounds.left >= frame.x + 1 && bounds.right <= frame.x + frame.width - 1 && bounds.bottom >= frame.y + 1 && bounds.top <= frame.y + frame.height - 1;
-    if (inside && !occupied.some(box => overlaps(bounds, box))) {
+    const center = { x: (bounds.left + bounds.right) / 2, y: (bounds.bottom + bounds.top) / 2 };\n    const clearance = Math.hypot(bounds.right - bounds.left, bounds.top - bounds.bottom) / 2 + 0.35;\n    const clearsLines = segments.every(segment => distanceToSegment(center, segment.start, segment.end) >= clearance);\n    if (inside && clearsLines && !occupied.some(box => overlaps(bounds, box))) {
       addText(commands, candidate.x, candidate.y, text, size, { ...options, align: candidate.align ?? 'center' });
       occupied.push(bounds);
       return true;
@@ -211,7 +211,7 @@ export function createSurveyPlanModel({
   const parcelPagePoints = result.points.map(projectToPage);
   commands.push({ type: 'polyline', points: [...parcelPagePoints, parcelPagePoints[0]], stroke: COLORS.blue, lineWidth: 0.55, fill: null });
   const labelFrame = { x: frame.x + 2, y: mapBottom + 1, width: frame.width - 4, height: Math.max(1, mapTop - mapBottom - 2) };
-  const occupiedLabelBoxes = [];
+  const parcelSegments = parcelPagePoints.map((point, index) => ({ start: point, end: parcelPagePoints[(index + 1) % parcelPagePoints.length] }));\n  const occupiedLabelBoxes = [];
   let unresolvedLabelCount = 0;
   const labelCandidates = (x, y, radius) => [
     { x, y: y + radius, align: 'center' }, { x: x + radius, y, align: 'left' },
@@ -223,7 +223,7 @@ export function createSurveyPlanModel({
     const source = result.points[index];
     commands.push({ type: 'circle', x: point.x, y: point.y, radius: 0.85, stroke: COLORS.blue, fill: COLORS.white, lineWidth: 0.35 });
     const beacon = String(source.beaconId || source.id || ('P' + (index + 1)));
-    if (!addPlacedLabel(commands, occupiedLabelBoxes, labelFrame, labelCandidates(point.x, point.y, 3.4), beacon, 5.2, { bold: true, color: COLORS.blue })) unresolvedLabelCount += 1;
+    if (!addPlacedLabel(commands, occupiedLabelBoxes, labelFrame, labelCandidates(point.x, point.y, 3.4), beacon, 5.2, { bold: true, color: COLORS.blue }, parcelSegments)) unresolvedLabelCount += 1;
     const next = parcelPagePoints[(index + 1) % parcelPagePoints.length];
     const segment = result.segments[index];
     const dx = next.x - point.x, dy = next.y - point.y;
@@ -232,7 +232,7 @@ export function createSurveyPlanModel({
     const midX = (point.x + next.x) / 2, midY = (point.y + next.y) / 2;
     const offsets = [3.2, -3.2, 5.2, -5.2, 7.2, -7.2, 9.2, -9.2];
     const distanceCandidates = offsets.map(offset => ({ x: midX + nx * offset, y: midY + ny * offset, align: 'center' }));
-    if (!addPlacedLabel(commands, occupiedLabelBoxes, labelFrame, distanceCandidates, fmt(segment.distance, 2) + ' ' + unit, 4.7, { color: COLORS.ink })) unresolvedLabelCount += 1;
+    if (!addPlacedLabel(commands, occupiedLabelBoxes, labelFrame, distanceCandidates, fmt(segment.distance, 2) + ' ' + unit, 4.7, { color: COLORS.ink }, parcelSegments)) unresolvedLabelCount += 1;
     const bearingCandidates = offsets.map(offset => ({ x: midX + nx * offset, y: midY + ny * offset - 2.5, align: 'center' }));
     if (!addPlacedLabel(commands, occupiedLabelBoxes, labelFrame, bearingCandidates, segment.quadrantBearing ?? '', 4.1, { color: COLORS.muted })) unresolvedLabelCount += 1;
   });
