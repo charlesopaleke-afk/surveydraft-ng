@@ -30,6 +30,17 @@ import {
   serializeProjectBackup,
   parseProjectBackup
 } from './project-store.mjs';
+import {
+  getCurrentUser,
+  listCloudProjects,
+  createCloudProject,
+  updateCloudProject,
+  listCloudFiles,
+  uploadCloudFile,
+  downloadCloudFile,
+  cloudLoginUrl,
+  cloudLogoutUrl
+} from './cloud-sync.mjs';
 
 const SAMPLE_POINTS = [
   { id: '1', easting: 500000, northing: 760250, beaconId: 'BM-01' },
@@ -378,6 +389,14 @@ export default function App() {
   const [savedProjects, setSavedProjects] = useState([]);
   const [selectedProjectId, setSelectedProjectId] = useState('');
   const [storageAvailable, setStorageAvailable] = useState(true);
+  const [cloudStatus, setCloudStatus] = useState('checking');
+  const [cloudUser, setCloudUser] = useState(null);
+  const [cloudProjects, setCloudProjects] = useState([]);
+  const [cloudSelectedProjectId, setCloudSelectedProjectId] = useState('');
+  const [cloudFiles, setCloudFiles] = useState([]);
+  const [cloudBusy, setCloudBusy] = useState(false);
+  const [cloudNotice, setCloudNotice] = useState('Checking Cloudflare Access and cloud storage…');
+  const [cloudError, setCloudError] = useState('');
   const fileInput = useRef(null);
   const backupInput = useRef(null);
 
@@ -561,6 +580,272 @@ export default function App() {
     return projects;
   };
 
+  const refreshCloudProjects = async () => {
+    const projects = await listCloudProjects();
+    setCloudProjects(projects);
+    if (!cloudSelectedProjectId || !projects.some(project => project.id === cloudSelectedProjectId)) {
+      const preferred = projects.find(project => project.id === activeProjectId) ?? projects[0];
+      setCloudSelectedProjectId(preferred?.id ?? '');
+    }
+    return projects;
+  };
+
+  const refreshCloudFiles = async (projectId = cloudSelectedProjectId) => {
+    if (!projectId) {
+      setCloudFiles([]);
+      return [];
+    }
+    const payload = await listCloudFiles(projectId);
+    const files = Array.isArray(payload.files) ? payload.files : [];
+    setCloudFiles(files);
+    return files;
+  };
+
+  const refreshCloudSession = async () => {
+    setCloudStatus('checking');
+    setCloudError('');
+    try {
+      const payload = await getCurrentUser();
+      setCloudUser(payload.user ?? null);
+      await refreshCloudProjects();
+      setCloudStatus('connected');
+      setCloudNotice('Authenticated with Cloudflare Access. Cloud projects and private file storage are ready.');
+    } catch (error) {
+      setCloudUser(null);
+      setCloudProjects([]);
+      setCloudFiles([]);
+      if (error.code === 'AUTH_NOT_CONFIGURED') {
+        setCloudStatus('setup-required');
+      } else if (error.code === 'AUTH_REQUIRED' || error.code === 'INVALID_ACCESS_TOKEN') {
+        setCloudStatus('signed-out');
+      } else {
+        setCloudStatus('error');
+      }
+      setCloudError(error.message);
+      setCloudNotice(error.message);
+    }
+  };
+
+  const sameCloudProjectContent = (local, remote) => {
+    if (!local || !remote) return false;
+    const stripTimestamp = value => {
+      const { updatedAt, ...content } = value;
+      return content;
+    };
+    return JSON.stringify(stripTimestamp(local)) === JSON.stringify(stripTimestamp(remote));
+  };
+
+  const syncOneProject = async localRecord => {
+    const projects = await listCloudProjects();
+    const remote = projects.find(project => project.id === localRecord.id);
+    if (!remote) {
+      await createCloudProject(localRecord);
+      await refreshCloudProjects();
+      return 'uploaded';
+    }
+    if (sameCloudProjectContent(localRecord, remote.project)) {
+      await refreshCloudProjects();
+      return 'current';
+    }
+
+    const localTime = Date.parse(localRecord.updatedAt ?? '');
+    const remoteProjectTime = Date.parse(remote.project?.updatedAt ?? remote.updatedAt ?? '');
+    if (!Number.isFinite(localTime) || !Number.isFinite(remoteProjectTime) || localTime <= remoteProjectTime) {
+      const conflict = new Error('This cloud project is newer than or differs from the local copy. Pull the cloud version or compare backups before syncing.');
+      conflict.code = 'SYNC_CONFLICT';
+      throw conflict;
+    }
+
+    await updateCloudProject(localRecord, remote.updatedAt);
+    await refreshCloudProjects();
+    return 'updated';
+  };
+
+  const syncCurrentProjectToCloud = async () => {
+    setCloudBusy(true);
+    setCloudError('');
+    try {
+      const localRecord = await saveProject({
+        id: activeProjectId ?? undefined,
+        name: projectName,
+        unit,
+        crs,
+        crsConfirmed,
+        points,
+        annotations,
+        planDetails, pageSize, planScale, templateId, planTitle, scaleFactorNote, includeCoordinateSchedule, planOffsetXmm, planOffsetYmm, layers: drawingLayers
+      });
+      setActiveProjectId(localRecord.id);
+      setSelectedProjectId(localRecord.id);
+      await refreshSavedProjects();
+      const result = await syncOneProject(localRecord);
+      setCloudSelectedProjectId(localRecord.id);
+      await refreshCloudFiles(localRecord.id);
+      setCloudNotice(result === 'uploaded' ? 'Project uploaded to your private Cloudflare workspace.'
+        : result === 'updated' ? 'Local changes were safely synchronized to Cloudflare.'
+        : 'This project is already synchronized with Cloudflare.');
+      setCloudStatus('connected');
+      setMessage('Cloud sync complete: ' + localRecord.name + '.');
+    } catch (error) {
+      setCloudError(error.message);
+      setCloudNotice(error.message);
+      if (error.code === 'AUTH_REQUIRED' || error.code === 'INVALID_ACCESS_TOKEN') setCloudStatus('signed-out');
+      setMessage('Cloud sync stopped: ' + error.message);
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+
+  const syncAllLocalProjectsToCloud = async () => {
+    setCloudBusy(true);
+    setCloudError('');
+    let uploaded = 0;
+    let updated = 0;
+    let current = 0;
+    const conflicts = [];
+    try {
+      const localSummaries = await listProjects();
+      for (const summary of localSummaries) {
+        const localRecord = await getProject(summary.id);
+        try {
+          const result = await syncOneProject(localRecord);
+          if (result === 'uploaded') uploaded += 1;
+          else if (result === 'updated') updated += 1;
+          else current += 1;
+        } catch (error) {
+          if (error.code === 'SYNC_CONFLICT') conflicts.push(localRecord.name);
+          else throw error;
+        }
+      }
+      await refreshCloudProjects();
+      setCloudNotice(
+        'Sync finished: ' + uploaded + ' uploaded, ' + updated + ' updated, ' + current +
+        ' already current.' + (conflicts.length ? ' Conflicts need review: ' + conflicts.join(', ') + '.' : '')
+      );
+      if (conflicts.length) setCloudError('No cloud data was overwritten for: ' + conflicts.join(', ') + '.');
+    } catch (error) {
+      setCloudError(error.message);
+      setCloudNotice(error.message);
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+
+  const pullSelectedCloudProject = async () => {
+    const remote = cloudProjects.find(project => project.id === cloudSelectedProjectId);
+    if (!remote?.project) return;
+    const localSummary = savedProjects.find(project => project.id === remote.id);
+    if (localSummary && !window.confirm('Replace the local copy of "' + remote.name + '" with the cloud version? A backup is recommended first.')) return;
+    setCloudBusy(true);
+    try {
+      const record = await saveProject(remote.project);
+      setActiveProjectId(record.id);
+      setSelectedProjectId(record.id);
+      setProjectName(record.name);
+      setUnit(record.unit);
+      setCrs(record.crs);
+      setCrsConfirmed(record.crsConfirmed);
+      setPoints(record.points);
+      replaceAnnotationState(record.annotations ?? []);
+      setDrawingLayers(normalizeDrawingLayers(record.layers));
+      setPlanDetails(record.planDetails ?? { propertyOwner: '', locality: '', lga: '', state: '', surveyorName: '', surveyorRegistration: '', planNumber: '', surveyDate: '' });
+      setPageSize(record.pageSize ?? 'A4');
+      setPlanScale(String(record.planScale ?? 500));
+      setTemplateId(record.templateId ?? 'standard');
+      setPlanTitle(record.planTitle ?? 'SURVEY PLAN');
+      setScaleFactorNote(record.scaleFactorNote ?? '');
+      setIncludeCoordinateSchedule(record.includeCoordinateSchedule !== false);
+      setPlanOffsetXmm(String(record.planOffsetXmm ?? 0));
+      setPlanOffsetYmm(String(record.planOffsetYmm ?? 0));
+      await refreshSavedProjects();
+      await refreshCloudFiles(record.id);
+      setCloudNotice('Cloud project downloaded to this browser: ' + record.name + '.');
+      setMessage('Opened cloud project: ' + record.name + '.');
+    } catch (error) {
+      setCloudError(error.message);
+      setCloudNotice(error.message);
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+
+  const uploadCurrentBackupToCloud = async () => {
+    setCloudBusy(true);
+    setCloudError('');
+    try {
+      const localRecord = await saveProject({
+        id: activeProjectId ?? undefined,
+        name: projectName,
+        unit, crs, crsConfirmed, points, annotations,
+        planDetails, pageSize, planScale, templateId, planTitle, scaleFactorNote,
+        includeCoordinateSchedule, planOffsetXmm, planOffsetYmm, layers: drawingLayers
+      });
+      setActiveProjectId(localRecord.id);
+      await syncOneProject(localRecord);
+      const json = serializeProjectBackup(localRecord);
+      const safeName = (localRecord.name || 'survey-project').replace(/[^a-z0-9-_]+/gi, '-');
+      const file = new File([json], safeName + '.surveydraft.json', { type: 'application/json' });
+      await uploadCloudFile(localRecord.id, file);
+      setCloudSelectedProjectId(localRecord.id);
+      await refreshCloudFiles(localRecord.id);
+      setCloudNotice('Project JSON backup uploaded to private Cloudflare storage.');
+    } catch (error) {
+      setCloudError(error.message);
+      setCloudNotice(error.message);
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+
+  const uploadCurrentPdfToCloud = async () => {
+    setCloudBusy(true);
+    setCloudError('');
+    try {
+      if (!planModel || planModel.error || !planModel.fit?.fits) {
+        throw new Error(planModel?.error ?? 'A valid plan layout that fits the selected sheet is required.');
+      }
+      const localRecord = await saveProject({
+        id: activeProjectId ?? undefined,
+        name: projectName,
+        unit, crs, crsConfirmed, points, annotations,
+        planDetails, pageSize, planScale, templateId, planTitle, scaleFactorNote,
+        includeCoordinateSchedule, planOffsetXmm, planOffsetYmm, layers: drawingLayers
+      });
+      setActiveProjectId(localRecord.id);
+      await syncOneProject(localRecord);
+      const bytes = buildSurveyPlanPdf(planModel);
+      const safeName = (localRecord.name || 'survey-plan').replace(/[^a-z0-9-_]+/gi, '-');
+      const file = new File([bytes], safeName + '-' + pageSize.toLowerCase() + '-1-' + planScale + '.pdf', { type: 'application/pdf' });
+      await uploadCloudFile(localRecord.id, file);
+      setCloudSelectedProjectId(localRecord.id);
+      await refreshCloudFiles(localRecord.id);
+      setCloudNotice('Draft PDF uploaded to private Cloudflare storage.');
+    } catch (error) {
+      setCloudError(error.message);
+      setCloudNotice(error.message);
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+
+  const downloadSelectedCloudFile = async file => {
+    try {
+      const blob = await downloadCloudFile(cloudSelectedProjectId, file.id);
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = file.file_name || 'survey-backup';
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+    } catch (error) {
+      setCloudError(error.message);
+    }
+  };
+
+  useEffect(() => {
+    refreshCloudSession();
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     listProjects()
@@ -595,6 +880,7 @@ export default function App() {
       setAutoSaveStatus('saved');
       setAutoSaveError('');
       setMessage('Project saved in this browser: ' + record.name + '.');
+      return record;
     } catch (error) {
       setStorageAvailable(false);
       setAutoSaveStatus('error');
@@ -940,6 +1226,7 @@ export default function App() {
     : activeTab === 'details' ? 'Segment report'
     : activeTab === 'drawing' ? 'Drawing editor'
     : activeTab === 'projects' ? 'Saved projects'
+    : activeTab === 'cloud' ? 'Cloud sync & storage'
     : activeTab === 'plan' ? 'Survey plan layout'
     : 'Parcel plotting studio';
 
@@ -957,8 +1244,9 @@ export default function App() {
         <button className={'nav-item ' + (activeTab === 'details' ? 'active' : '')} onClick={() => setActiveTab('details')}>▤ <span>Segment report</span></button>
         <button className={'nav-item ' + (activeTab === 'plan' ? 'active' : '')} onClick={() => setActiveTab('plan')}>▧ <span>Plan layout</span></button>
         <button className={'nav-item ' + (activeTab === 'projects' ? 'active' : '')} onClick={() => setActiveTab('projects')}>▣ <span>Saved projects</span></button>
+        <button className={'nav-item ' + (activeTab === 'cloud' ? 'active' : '')} onClick={() => setActiveTab('cloud')}>☁ <span>Cloud sync</span></button>
         <div className="sidebar-bottom">
-          <div className="local-status"><span className="status-dot" /> Browser draft session <small>Cloud sync not enabled</small></div>
+          <div className="local-status"><span className={'status-dot ' + (cloudStatus === 'connected' ? 'online' : '')} /> {cloudStatus === 'connected' ? 'Cloudflare authenticated' : 'Browser draft session'} <small>{cloudStatus === 'connected' ? (cloudUser?.email ?? 'Signed in') : 'Cloud sync status: ' + cloudStatus}</small></div>
           <div className="sidebar-foot">SurveyDraft NG · Development build</div>
         </div>
       </aside>
