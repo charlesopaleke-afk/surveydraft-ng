@@ -434,7 +434,7 @@ export function buildSurveyPlanPdf(model) {
       const safe = pdfString(item.text);
       const width = pdfSafeText(item.text).length * size * 0.5;
       const x = item.align === 'center' ? Number(item.xMm) * mmToPt - width / 2 : item.align === 'right' ? Number(item.xMm) * mmToPt - width : Number(item.xMm) * mmToPt;
-      const y = Number(item.yMm) * mmToPt;
+      const y = (model.page.height - Number(item.yMm)) * mmToPt;
       const angle = Number(item.rotationDeg || 0) * Math.PI / 180;
       const c = Math.cos(angle), s = Math.sin(angle);
       commands.push('BT', '/' + font + ' ' + pdfNumber(size) + ' Tf', pdfColor(item.color || COLORS.ink));
