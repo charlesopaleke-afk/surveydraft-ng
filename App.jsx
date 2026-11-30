@@ -916,6 +916,7 @@ export default function App() {
         planDetails, pageSize, planScale, templateId, planTitle, scaleFactorNote, includeCoordinateSchedule, planOffsetXmm, planOffsetYmm, layers: drawingLayers, sheetText
       });
       setActiveProjectId(record.id);
+      setProjectStatus('draft');
       setSelectedProjectId(record.id);
       await refreshSavedProjects();
       setAutoSaveStatus('saved');

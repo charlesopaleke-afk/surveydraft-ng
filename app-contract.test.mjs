@@ -9,6 +9,7 @@ const projectStore = await readFile(new URL('./project-store.mjs', import.meta.u
 const viteConfig = await readFile(new URL('./vite.config.js', import.meta.url), 'utf8');
 const mainEntry = await readFile(new URL('./main.jsx', import.meta.url), 'utf8');
 const cloudSync = await readFile(new URL('./cloud-sync.mjs', import.meta.url), 'utf8');
+const sheetText = await readFile(new URL('./sheet-text.mjs', import.meta.url), 'utf8');
 
 
 test('React workspace imports the multi-layer and polyline drawing API', () => {
@@ -45,7 +46,7 @@ test('saved projects and JSON backups retain layer metadata', () => {
   assert.match(app, /setDrawingLayers\(normalizeDrawingLayers\(record\.layers\)\)/);
   assert.match(app, /setDrawingLayers\(normalizeDrawingLayers\(saved\.layers\)\)/);
   assert.match(projectStore, /layers: normalizeDrawingLayers\(input\.layers\)/);
-  assert.match(projectStore, /schemaVersion: 5/);
+  assert.match(projectStore, /schemaVersion: 6/);
 });
 
 test('survey-plan model applies layer visibility and renders polyline annotations', () => {
@@ -117,7 +118,7 @@ test('custom layer colours are used in screen plots and vector survey plan expor
 test('custom layer definitions are retained by IndexedDB project records and JSON backups', () => {
   assert.match(app, /layers: drawingLayers/);
   assert.match(projectStore, /layers: normalizeDrawingLayers\(input\.layers\)/);
-  assert.match(projectStore, /schemaVersion: 5/);
+  assert.match(projectStore, /schemaVersion: 6/);
   assert.match(drawing, /const MAX_CUSTOM_LAYERS = 20/);
   assert.match(drawing, /color: validLayerColor\(layer\.color, '#526d7a'\)/);
 });
@@ -297,4 +298,16 @@ test('Private project file UI can back up JSON and draft PDFs and download store
   assert.match(app, /downloadSelectedCloudFile/);
   assert.match(cloudSync, /export function uploadCloudFile/);
   assert.match(cloudSync, /export async function downloadCloudFile/);
+});
+
+
+test('paper-space sheet text is stored, editable and passed into plan rendering', () => {
+  assert.match(app, /import \{ createSheetText, detectSheetTextCollisions \}/);
+  assert.match(app, /const \[sheetText, setSheetText\] = useState\(\[\]\)/);
+  assert.match(app, /Pend \/ Save draft/);
+  assert.match(app, /onClick=\{startNewProject\}/);
+  assert.match(app, /sheetText\n\s*\}\);/);
+  assert.match(plan, /type: 'sheetText'/);
+  assert.match(plan, /data-sheet-text-id=/);
+  assert.match(plan, /item\.type === 'sheetText'/);
 });
