@@ -368,14 +368,16 @@ test('survey sheet uses physical millimetres at the selected scale', async () =>
     crs: 'UTM Zone 31N', crsConfirmed: true
   });
   assert.equal(model.fit.fits, true);
+  assert.equal(model.page.width, 210);
+  assert.equal(model.page.height, 297);
   assert.ok(Math.abs((model.parcelPagePoints[1].x - model.parcelPagePoints[0].x) - 40) < 1e-8);
   const svg = renderSurveyPlanSvg(model);
   assert.ok(svg.includes(model.result.segments[0].quadrantBearing));
   const pdf = buildSurveyPlanPdf(model);
   assert.equal(new TextDecoder().decode(pdf.slice(0, 8)), '%PDF-1.4');
   const pdfText = new TextDecoder().decode(pdf);
-  assert.match(pdfText, /\/MediaBox \[0 0 841\.8898 595\.2756\]/);
-  assert.match(pdfText, /DRAFT FOR PROFESSIONAL REVIEW/);
+  assert.match(pdfText, /\/MediaBox \[0 0 595\.2756 841\.8898\]/);
+  assert.match(pdfText, /DRAFT - NOT FOR LODGEMENT OR CERTIFICATION/);
 });
 
 test('survey sheet blocks export rather than auto-shrinking at an unfit scale', async () => {
@@ -414,8 +416,8 @@ test('survey plan templates configure title block profiles and editable headings
   const compact = createSurveyPlanModel({ points: square, unit: 'm', templateId: 'compact', planTitle: 'BOUNDARY SURVEY' });
   const expanded = createSurveyPlanModel({ points: square, unit: 'm', templateId: 'expanded' });
   assert.equal(compact.templateId, 'compact');
-  assert.equal(compact.template.titleBlockHeight, 23);
-  assert.equal(expanded.template.titleBlockHeight, 32);
+  assert.equal(compact.template.titleBlockHeight, 32);
+  assert.equal(expanded.template.titleBlockHeight, 42);
   assert.ok(compact.commands.some(command => command.type === 'text' && command.text === 'BOUNDARY SURVEY'));
   assert.throws(() => createSurveyPlanModel({ points: square, templateId: 'unregistered' }), /supported survey-plan template/);
 });
