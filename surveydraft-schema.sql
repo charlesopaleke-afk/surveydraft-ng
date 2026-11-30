@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS project_files (
   object_key TEXT NOT NULL,
   mime_type TEXT NOT NULL,
   file_size INTEGER NOT NULL,
+  file_name TEXT NOT NULL DEFAULT 'download',
   created_at TEXT NOT NULL,
   FOREIGN KEY(project_id) REFERENCES projects(id)
 );
