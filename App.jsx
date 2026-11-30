@@ -848,6 +848,22 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (cloudStatus !== 'connected' || !cloudSelectedProjectId) {
+      setCloudFiles([]);
+      return undefined;
+    }
+    let cancelled = false;
+    listCloudFiles(cloudSelectedProjectId)
+      .then(payload => {
+        if (!cancelled) setCloudFiles(Array.isArray(payload.files) ? payload.files : []);
+      })
+      .catch(error => {
+        if (!cancelled) setCloudError(error.message);
+      });
+    return () => { cancelled = true; };
+  }, [cloudStatus, cloudSelectedProjectId]);
+
+  useEffect(() => {
     let cancelled = false;
     listProjects()
       .then(projects => {
