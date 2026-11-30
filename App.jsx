@@ -1562,7 +1562,7 @@ export default function App() {
               <div className="plan-settings">
                 <label>Template profile<select value={templateId} onChange={event => setTemplateId(event.target.value)}>{Object.values(SURVEY_PLAN_TEMPLATES).map(template => <option key={template.id} value={template.id}>{template.label}</option>)}</select></label>
                 <label>Plan title<input value={planTitle} onChange={event => setPlanTitle(event.target.value)} placeholder="SURVEY PLAN" /></label>
-                <label>Paper size<select value={pageSize} onChange={event => setPageSize(event.target.value)}><option value="A4">A4 portrait · 297 × 210 mm</option><option value="A3">A3 portrait · 420 × 297 mm</option></select></label>
+                <label>Paper size<select value={pageSize} onChange={event => setPageSize(event.target.value)}><option value="A4">A4 portrait · 210 × 297 mm</option><option value="A3">A3 portrait · 297 × 420 mm</option></select></label>
                 <label>Plot scale<select value={planScale} onChange={event => setPlanScale(event.target.value)}>{['250','500','1000','2000','2500','5000','10000'].map(value => <option key={value} value={value}>1:{value}</option>)}</select></label>
                 <label>Property owner<input value={planDetails.propertyOwner} onChange={event => updatePlanDetail('propertyOwner', event.target.value)} placeholder="Name of owner / applicant" /></label>
                 <label>Locality / town<input value={planDetails.locality} onChange={event => updatePlanDetail('locality', event.target.value)} placeholder="Village, town or layout" /></label>
