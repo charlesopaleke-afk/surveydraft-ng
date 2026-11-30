@@ -40,7 +40,8 @@ function apiError(status, code, message, details = {}) {
 }
 
 export async function verifyAccessIdentity(request, env) {
-  const rawTeamDomain = String(env.ACCESS_TEAM_DOMAIN || "").trim().replace(/\\/+$/, "");
+  let rawTeamDomain = String(env.ACCESS_TEAM_DOMAIN || "").trim();
+  while (rawTeamDomain.endsWith("/")) rawTeamDomain = rawTeamDomain.slice(0, -1);
   const audience = String(env.ACCESS_AUD || "").trim();
   if (!rawTeamDomain || !audience) {
     return { ok: false, status: 503, code: "AUTH_NOT_CONFIGURED" };
