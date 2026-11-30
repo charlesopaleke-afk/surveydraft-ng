@@ -321,3 +321,16 @@ test('sheet text can be dragged directly on the plan preview in paper-space coor
   assert.match(app, /matrix\.inverse\(\)/);
   assert.match(app, /setSheetText\(current => current\.map/);
 });
+
+test('custom sheet text collision warnings include generated sheet labels and schedule text', () => {
+  assert.match(plan, /textObstacles: \[/);
+  assert.match(plan, /commands\.filter\(command => command\.type === 'text'/);
+  assert.match(plan, /label: String\(command\.text\)\.slice\(0, 80\)/);
+});
+
+test('vector PDF exports custom text in all four bold and italic font combinations', () => {
+  assert.match(plan, /item\.bold \? \(item\.italic \? 'F4' : 'F2'\) : \(item\.italic \? 'F3' : 'F1'\)/);
+  assert.match(plan, /Helvetica-Oblique/);
+  assert.match(plan, /Helvetica-BoldOblique/);
+  assert.match(plan, /\/F4 7 0 R >> >> \/Contents 8 0 R/);
+});
