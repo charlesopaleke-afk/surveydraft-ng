@@ -274,7 +274,7 @@ test('Cloudflare sync workspace exposes authenticated login, local-to-cloud sync
 });
 
 test('Cloud project updates require conflict-aware timestamps and do not silently replace newer cloud copies', () => {
-  assert.match(app, /expectedUpdatedAt/);
+  assert.match(app, /updateCloudProject\(localRecord, remote\.updatedAt\)/);
   assert.match(app, /SYNC_CONFLICT/);
   assert.match(app, /localTime <= remoteProjectTime/);
   assert.match(app, /sameCloudProjectContent/);
