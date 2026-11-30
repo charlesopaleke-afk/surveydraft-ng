@@ -404,6 +404,7 @@ export default function App() {
   const [cloudError, setCloudError] = useState('');
   const fileInput = useRef(null);
   const backupInput = useRef(null);
+  const sheetTextDragRef = useRef(null);
 
   const syncAnnotationHistory = () => {
     const { past, future } = annotationHistoryRef.current;
@@ -568,8 +569,8 @@ export default function App() {
     }); }
     catch (error) { return { error: error.message }; }
   }, [summary, points, annotations, drawingLayers, unit, pageSize, planScale, crs, crsConfirmed, planDetails, templateId, planTitle, scaleFactorNote, includeCoordinateSchedule, planOffsetXmm, planOffsetYmm, sheetText]);
-  const planSvgUrl = useMemo(() => planModel && !planModel.error
-    ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(renderSurveyPlanSvg(planModel))
+  const planSvgMarkup = useMemo(() => planModel && !planModel.error
+    ? renderSurveyPlanSvg(planModel)
     : '', [planModel]);
   const annotationValidation = validateDrawingObjects(annotations);
   const validAnnotationCount = annotations.filter(item => validateDrawingObjects([item]).valid).length;
@@ -1081,6 +1082,49 @@ export default function App() {
     includeCoordinateSchedule, planOffsetXmm, planOffsetYmm, drawingLayers, sheetText, projectStatus
   ]);
 
+  const sheetTextSvgPoint = event => {
+    const svg = event.currentTarget.querySelector('svg');
+    if (!svg) return null;
+    try {
+      const matrix = svg.getScreenCTM?.();
+      if (!matrix || !svg.createSVGPoint) return null;
+      const point = svg.createSVGPoint();
+      point.x = event.clientX; point.y = event.clientY;
+      return point.matrixTransform(matrix.inverse());
+    } catch { return null; }
+  };
+
+  const startSheetTextDrag = event => {
+    const target = event.target.closest?.('[data-sheet-text-id]');
+    const id = target?.getAttribute('data-sheet-text-id');
+    const item = sheetText.find(entry => entry.id === id);
+    if (!item || item.locked || event.button !== 0) return;
+    const point = sheetTextSvgPoint(event);
+    if (!point) return;
+    event.preventDefault();
+    sheetTextDragRef.current = { id, pointerId: event.pointerId };
+    event.currentTarget.querySelector('svg')?.setPointerCapture?.(event.pointerId);
+    setSelectedSheetTextId(id);
+  };
+
+  const moveSheetTextDrag = event => {
+    const drag = sheetTextDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const point = sheetTextSvgPoint(event);
+    if (!point || !planModel) return;
+    const xMm = Math.max(0, Math.min(planModel.page.width, point.x));
+    const yMm = Math.max(0, Math.min(planModel.page.height, planModel.page.height - point.y));
+    setSheetText(current => current.map(item => item.id === drag.id ? { ...item, xMm, yMm } : item));
+  };
+
+  const endSheetTextDrag = event => {
+    const drag = sheetTextDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    sheetTextDragRef.current = null;
+    const svg = event.currentTarget.querySelector('svg');
+    try { if (svg?.hasPointerCapture?.(event.pointerId)) svg.releasePointerCapture(event.pointerId); } catch {}
+  };
+
   const downloadPlanPdf = () => {
     try {
       if (!planModel || planModel.error) throw new Error(planModel?.error ?? 'Valid parcel coordinates are required.');
@@ -1575,7 +1619,7 @@ export default function App() {
             </section>
             <section className="panel plan-preview-panel">
               <div className="panel-heading"><div><strong>Survey plan sheet preview</strong><small>{pageSize} landscape · millimetre page model · grid north</small></div><span className="live-pill">1:{planScale}</span></div>
-              {planSvgUrl ? <div className="plan-preview-canvas"><img src={planSvgUrl} alt="Survey plan sheet preview at the selected paper size and scale" /></div> : <p className="subtle-text">Resolve the coordinate inputs to generate the plan sheet preview.</p>}
+              {planSvgMarkup ? <div className="plan-preview-canvas sheet-text-drag-canvas" onPointerDown={startSheetTextDrag} onPointerMove={moveSheetTextDrag} onPointerUp={endSheetTextDrag} onPointerCancel={endSheetTextDrag} dangerouslySetInnerHTML={{ __html: planSvgMarkup }} /> : <p className="subtle-text">Resolve the coordinate inputs to generate the plan sheet preview.</p>}
               <p className="plan-review-note">Draft layout only. It does not create a professional signature, SURCON seal or certification. Confirm the jurisdiction-specific title block, coordinate reference, calculations and all annotations with the responsible licensed surveyor before use.</p>
             </section>
           </>

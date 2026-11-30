@@ -311,3 +311,13 @@ test('paper-space sheet text is stored, editable and passed into plan rendering'
   assert.match(plan, /data-sheet-text-id=/);
   assert.match(plan, /item\.type === 'sheetText'/);
 });
+
+
+test('sheet text can be dragged directly on the plan preview in paper-space coordinates', () => {
+  assert.match(app, /data-sheet-text-id/);
+  assert.match(app, /startSheetTextDrag/);
+  assert.match(app, /moveSheetTextDrag/);
+  assert.match(app, /getScreenCTM\?\.\(\)/);
+  assert.match(app, /matrix\.inverse\(\)/);
+  assert.match(app, /setSheetText\(current => current\.map/);
+});
