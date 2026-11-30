@@ -100,7 +100,8 @@ export function createSurveyPlanModel({
   scaleFactorNote = '',
   includeCoordinateSchedule = true,
   placement = {},
-  layers = DEFAULT_DRAWING_LAYERS
+  layers = DEFAULT_DRAWING_LAYERS,
+  sheetText = []
 } = {}) {
   if (!Array.isArray(points)) throw new TypeError('Survey plan needs a coordinate point array.');
   if (!SURVEY_PAGE_SIZES_MM[pageSize]) throw new TypeError('Choose A4 or A3 paper size.');
@@ -297,9 +298,27 @@ export function createSurveyPlanModel({
     addText(commands, block.x + block.width - 3, block.y + 1.5, 'SCALE FACTOR / VECTOR NOTE: ' + scaleFactorNote, 4.2, { align: 'right', color: COLORS.muted });
   }
 
+  for (const item of (Array.isArray(sheetText) ? sheetText : [])) {
+    if (!String(item?.text ?? '').trim()) continue;
+    commands.push({ type: 'sheetText', ...item });
+  }
+
   return {
     pageSize,
     page,
+    textObstacles: [
+      { id: 'title-block', label: 'Survey plan title block', bounds: { left: block.x, right: block.x + block.width, bottom: page.height - block.y - block.height, top: page.height - block.y } },
+      ...commands.filter(command => command.type === 'text' && String(command.text ?? '').trim()).map((command, index) => {
+        const sizeMm = Number(command.size) * 25.4 / 72;
+        const width = Math.max(sizeMm * 0.6, String(command.text).length * sizeMm * 0.58);
+        const left = command.align === 'center' ? command.x - width / 2 : command.align === 'right' ? command.x - width : command.x;
+        return {
+          id: 'layout-text-' + index,
+          label: String(command.text).slice(0, 80),
+          bounds: { left, right: left + width, bottom: command.y - sizeMm * 1.25, top: command.y }
+        };
+      })
+    ],
     layers: normalizeDrawingLayers(layers),
     templateId,
     template,
@@ -339,6 +358,12 @@ export function renderSurveyPlanSvg(model) {
     }
     if (command.type === 'circle') {
       return '<circle cx="' + command.x + '" cy="' + (page.height - command.y) + '" r="' + command.radius + '" fill="' + (command.fill ?? 'none') + '" stroke="' + (command.stroke ?? 'none') + '" stroke-width="' + (command.lineWidth ?? 0.2) + '"/>';
+    }
+    if (command.type === 'sheetText') {
+      const anchor = command.align === 'center' ? 'middle' : command.align === 'right' ? 'end' : 'start';
+      const y = page.height - command.yMm;
+      const transform = 'rotate(' + (-Number(command.rotationDeg || 0)) + ' ' + command.xMm + ' ' + y + ')';
+      return '<text data-sheet-text-id="' + escapeXml(command.id) + '" x="' + command.xMm + '" y="' + y + '" text-anchor="' + anchor + '" font-family="' + escapeXml(command.fontFamily || 'Arial, sans-serif') + '" font-size="' + Number(command.fontSizeMm || 3) + '" font-weight="' + (command.bold ? '700' : '400') + '" font-style="' + (command.italic ? 'italic' : 'normal') + '" fill="' + escapeXml(command.color || COLORS.ink) + '" transform="' + transform + '">' + escapeXml(command.text) + '</text>';
     }
     if (command.type === 'text') {
       const anchor = command.align === 'center' ? 'middle' : command.align === 'right' ? 'end' : 'start';
@@ -416,6 +441,17 @@ export function buildSurveyPlanPdf(model) {
         pdfNumber(x + k) + ' ' + pdfNumber(y - r) + ' ' + pdfNumber(x + r) + ' ' + pdfNumber(y - k) + ' ' + pdfNumber(x + r) + ' ' + pdfNumber(y) + ' c'
       );
       commands.push(item.fill && item.stroke ? 'B' : item.fill ? 'f' : 'S', 'Q');
+    } else if (item.type === 'sheetText') {
+      const font = item.bold ? (item.italic ? 'F4' : 'F2') : (item.italic ? 'F3' : 'F1');
+      const size = Number(item.fontSizeMm || 3) * mmToPt;
+      const safe = pdfString(item.text);
+      const width = pdfSafeText(item.text).length * size * 0.5;
+      const x = item.align === 'center' ? Number(item.xMm) * mmToPt - width / 2 : item.align === 'right' ? Number(item.xMm) * mmToPt - width : Number(item.xMm) * mmToPt;
+      const y = (model.page.height - Number(item.yMm)) * mmToPt;
+      const angle = Number(item.rotationDeg || 0) * Math.PI / 180;
+      const c = Math.cos(angle), s = Math.sin(angle);
+      commands.push('BT', '/' + font + ' ' + pdfNumber(size) + ' Tf', pdfColor(item.color || COLORS.ink));
+      commands.push(pdfNumber(c) + ' ' + pdfNumber(s) + ' ' + pdfNumber(-s) + ' ' + pdfNumber(c) + ' ' + pdfNumber(x) + ' ' + pdfNumber(y) + ' Tm', safe + ' Tj', 'ET');
     } else if (item.type === 'text') {
       const font = item.bold ? 'F2' : 'F1';
       const size = item.size;
@@ -434,9 +470,11 @@ export function buildSurveyPlanPdf(model) {
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
     '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + pdfNumber(pageWidth) + ' ' + pdfNumber(pageHeight) + '] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + pdfNumber(pageWidth) + ' ' + pdfNumber(pageHeight) + '] /Resources << /Font << /F1 4 0 R /F2 5 0 R /F3 6 0 R /F4 7 0 R >> >> /Contents 8 0 R >>',
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Oblique /Encoding /WinAnsiEncoding >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-BoldOblique /Encoding /WinAnsiEncoding >>',
     '<< /Length ' + streamLength + ' >>\nstream\n' + stream + 'endstream'
   ];
   let pdf = '%PDF-1.4\n% SurveyDraft NG vector drawing\n';

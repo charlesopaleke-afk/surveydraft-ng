@@ -8,7 +8,7 @@ The goal is to reduce repetitive drafting work: import coordinates, validate the
 
 ## Project status
 
-**Current stage:** Interactive prototype with computation, local project storage, drawing annotations and an initial survey-plan layout/PDF workflow.
+**Current stage:** Functional surveying-draft PWA with coordinate computation, local IndexedDB projects, drawing annotations, survey-plan layout/PDF export, and an owner-only Cloudflare sync API. Professional surveyor benchmark and browser QA remain outstanding.
 
 - Product blueprint: `PRODUCT_BLUEPRINT.md`
 - Technical architecture: `TECHNICAL_ARCHITECTURE.md`
@@ -17,10 +17,10 @@ The goal is to reduce repetitive drafting work: import coordinates, validate the
 - Development roadmap: `ROADMAP.md`
 - Product decisions: `DECISIONS.md`
 - Geometry and traverse computation modules: implemented in `geometry.mjs` and `traverse.mjs`
-- Automated checks: 50 computation/drawing tests in `computation.test.mjs` and 30 React app-contract tests in `app-contract.test.mjs` (80 total). Run `npm test`; independent survey benchmark review remains outstanding.
+- Automated checks: 100 tests across computation, app-contract, Worker authentication and sheet-text modules. Run `npm test`; independent survey benchmark review and full browser QA remain outstanding.
 - PWA user interface: initial coordinate-entry and plotting workspace implemented; Vite copies the root service worker, manifest and app icon to stable URLs in production output and versions its offline cache from the built HTML fingerprint. Saved projects reload into the list at startup; saved project edits auto-save after an 800 ms idle debounce.
 - A4/A3 landscape sheet preview and vector PDF renderer implemented; independent physical-scale validation and licensed-surveyor template review remain outstanding
-- Cloudflare deployment: the existing Pages QA preview is preserved. The Workers + Static Assets application is deployed from GitHub `main` at https://surveydraft-ng.charlesopaleke.workers.dev. The Worker is bound to the provisioned D1 database and a Cloudflare Workers KV namespace (`surveydraft-ng-files`). The production build and automated test suite are run on every push to `main`. KV is the no-R2 storage option for small private exports and backups; Cloudflare's published free plan allows 1 GB storage, 25 MiB maximum per value, 1,000 writes/day and 100,000 reads/day. The account's Zero Trust organization, email one-time-PIN identity provider and private SurveyDraft NG Access application are configured. Access allows the single account-owner email, uses a 24-hour session, and the Worker receives `ACCESS_TEAM_DOMAIN` / `ACCESS_AUD` through `wrangler.json`. `worker.js` verifies Access JWT signatures and claims, scopes projects/files by user, rejects stale updates, and stores private files in KV. The Cloud Sync workspace connects the local IndexedDB project store to the cloud API and supports project upload/restore plus private PDF/JSON backups.
+- Cloudflare deployment: the Pages QA preview is a separate preview-only project; it builds feature-branch commits and does not define the production Worker. The Workers + Static Assets application is deployed at https://surveydraft-ng.charlesopaleke.workers.dev. Cloudflare currently reports an active Worker deployment with 100% traffic on version 17, bound to D1 (`surveydraft-ng-db`), Workers KV (`surveydraft-ng-files`) and the configured Access variables. The Pages preview emits a non-blocking warning because it sees the root `wrangler.json` Worker config; this does not invalidate the Worker deployment. Do not remove the Worker config to silence the separate Pages warning. `worker.js` verifies Access JWT signatures and claims, scopes projects/files by user, rejects stale updates, and stores private files in KV. The Cloud Sync workspace connects the local IndexedDB project store to the cloud API and supports project upload/restore plus private PDF/JSON backups. Full browser workflow QA and licensed-surveyor benchmark review remain release gates.
 - Regulatory and template validation: requires review by practising licensed surveyors and relevant authorities
 
 The earlier UI prototype is a proof of concept, not the production computation or PDF engine. Do not treat its sample coordinates or outputs as actual survey work.
@@ -58,7 +58,7 @@ Advanced traverse closure, verified coordinate transformations, CAD/DXF export a
 
 ## Cloudflare deployment architecture
 
-Cloudflare is the planned hosting and backend platform.
+Cloudflare Workers + Static Assets is the deployed hosting/API platform; D1, Workers KV and Cloudflare Access are provisioned for owner-only cloud sync.
 
 | Cloudflare service | Planned responsibility |
 |---|---|

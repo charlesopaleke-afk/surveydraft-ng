@@ -20,9 +20,11 @@ export function createProjectRecord(input = {}) {
 
   const now = new Date().toISOString();
   return {
-    schemaVersion: 5,
+    schemaVersion: 6,
     id: String(input.id ?? createId()),
     name,
+    status: ['draft', 'in-progress', 'completed'].includes(input.status) ? input.status : 'in-progress',
+    sheetText: Array.isArray(input.sheetText) ? input.sheetText.map(item => structuredClone(item)) : [],
     unit: input.unit === 'ft' ? 'ft' : 'm',
     crs: String(input.crs ?? 'Unknown — not confirmed'),
     crsConfirmed: input.crsConfirmed === true,
@@ -135,7 +137,8 @@ export async function listProjects() {
       id: record.id,
       name: record.name,
       updatedAt: record.updatedAt,
-      pointCount: record.points?.length ?? 0
+      pointCount: record.points?.length ?? 0,
+      status: record.status ?? 'in-progress'
     }))
     .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
 }

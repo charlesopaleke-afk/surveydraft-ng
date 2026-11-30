@@ -310,7 +310,9 @@ export function parseCoordinateCsv(text) {
   )[0];
 
   const rows = lines.map(line => parseCsvLine(line, delimiter));
-  const normalizedHeader = rows[0].map(value => value.toLowerCase().replace(/[^a-z0-9]/g, ''));
+  const normalizedHeader = rows[0].map(value =>
+    value.toLowerCase().replace(/[^a-z0-9]/g, '').replace(/(?:metres?|meters?|feet|foot|ft|m)$/, '')
+  );
   const headerAliases = {
     id: ['point', 'pointid', 'id', 'station', 'name'],
     easting: ['easting', 'east', 'x', 'e'],

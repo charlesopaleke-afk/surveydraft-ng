@@ -126,6 +126,15 @@ test('feet input is labelled as square feet without conversion', () => {
   assert.equal(result.areaUnit, 'ft²');
 });
 
+test('CSV importer recognises Easting and Northing headers with units', () => {
+  const csv = 'Easting (m),Northing (m)\n529626,782884\n529606,782873\n529589,782869\n529577,782895';
+  const result = parseCoordinateCsv(csv);
+  assert.equal(result.points.length, 4);
+  assert.equal(result.points[0].easting, 529626);
+  assert.equal(result.points[0].northing, 782884);
+  assert.equal(result.errors.length, 0);
+});
+
 test('CSV importer maps headers and quoted beacon fields', () => {
   const csv = 'Point,Easting,Northing,Beacon\nA,500000,760000,"BM, 01"\nB,500010,760000,B2\nC,500010,760010,B3';
   const result = parseCoordinateCsv(csv);
@@ -301,7 +310,7 @@ test('project snapshot preserves raw points and drawing annotations', () => {
   });
   assert.equal(record.points[0].easting, 100);
   assert.equal(record.annotations[0].start.easting, 90);
-  assert.equal(record.schemaVersion, 5);
+  assert.equal(record.schemaVersion, 6);
 });
 
 test('project backup exports and imports a versioned JSON record', () => {
@@ -485,7 +494,7 @@ test('saved project records retain template and page-placement settings', async 
     planOffsetXmm: 4.5,
     planOffsetYmm: -2
   });
-  assert.equal(record.schemaVersion, 5);
+  assert.equal(record.schemaVersion, 6);
   assert.equal(record.templateId, 'expanded');
   assert.equal(record.planTitle, 'AS-BUILT SURVEY');
   assert.equal(record.includeCoordinateSchedule, false);
@@ -599,7 +608,7 @@ test('project backup retains drawing-layer visibility and lock state', () => {
   });
   const restored = parseProjectBackup(backup);
   const restoredLayers = normalizeDrawingLayers(restored.layers);
-  assert.equal(restored.schemaVersion, 5);
+  assert.equal(restored.schemaVersion, 6);
   assert.equal(restoredLayers.find(layer => layer.id === 'roads').visible, false);
   assert.equal(restoredLayers.find(layer => layer.id === 'roads').locked, true);
   assert.equal(restoredLayers.find(layer => layer.id === 'references').locked, true);
@@ -657,7 +666,7 @@ test('custom layer configuration is retained in project records and JSON backup 
     annotations: [],
     layers: [...DEFAULT_DRAWING_LAYERS, { ...custom, visible: false, locked: true }]
   });
-  assert.equal(record.schemaVersion, 5);
+  assert.equal(record.schemaVersion, 6);
   const saved = record.layers.find(layer => layer.id === custom.id);
   assert.equal(saved.name, 'Hydrology');
   assert.equal(saved.color, '#2266aa');
@@ -670,7 +679,7 @@ test('custom layer configuration is retained in project records and JSON backup 
     layers: [...DEFAULT_DRAWING_LAYERS, custom]
   });
   const restored = parseProjectBackup(backup);
-  assert.equal(restored.schemaVersion, 5);
+  assert.equal(restored.schemaVersion, 6);
   assert.equal(restored.layers.find(layer => layer.id === custom.id).color, '#2266aa');
 });
 
