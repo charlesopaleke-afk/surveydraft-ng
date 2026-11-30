@@ -126,6 +126,15 @@ test('feet input is labelled as square feet without conversion', () => {
   assert.equal(result.areaUnit, 'ft²');
 });
 
+test('CSV importer recognises Easting and Northing headers with units', () => {
+  const csv = 'Easting (m),Northing (m)\\n529626,782884\\n529606,782873\\n529589,782869\\n529577,782895';
+  const result = parseCoordinateCsv(csv);
+  assert.equal(result.points.length, 4);
+  assert.equal(result.points[0].easting, 529626);
+  assert.equal(result.points[0].northing, 782884);
+  assert.equal(result.errors.length, 0);
+});
+
 test('CSV importer maps headers and quoted beacon fields', () => {
   const csv = 'Point,Easting,Northing,Beacon\nA,500000,760000,"BM, 01"\nB,500010,760000,B2\nC,500010,760010,B3';
   const result = parseCoordinateCsv(csv);
