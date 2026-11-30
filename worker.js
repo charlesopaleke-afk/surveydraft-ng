@@ -18,11 +18,12 @@ export default {
         const tables = result.results.map(row => row.name);
         const databaseReady = tables.length === 3;
         return Response.json({
-          ok: databaseReady,
+          ok: databaseReady && Boolean(env.FILES),
           service: "SurveyDraft NG",
           database: databaseReady ? "connected" : "incomplete",
           tables,
-          objectStorage: env.FILES ? "connected" : "not-enabled",
+          fileStorage: env.FILES ? "Cloudflare Workers KV connected" : "not-configured",
+          fileStorageLimits: "Free plan: 1 GB namespace/account storage; 25 MiB maximum per value",
           projectSync: "disabled-until-authentication-is-configured",
           timestamp: new Date().toISOString()
         }, { headers: SECURITY_HEADERS });
@@ -31,7 +32,7 @@ export default {
           ok: false,
           service: "SurveyDraft NG",
           database: "unavailable",
-          objectStorage: env.FILES ? "connected" : "not-enabled",
+          fileStorage: env.FILES ? "Cloudflare Workers KV connected" : "not-configured",
           timestamp: new Date().toISOString()
         }, { status: 503, headers: SECURITY_HEADERS });
       }
