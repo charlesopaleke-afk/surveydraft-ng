@@ -6,12 +6,12 @@
 - Installable PWA with service worker and web manifest.
 - Cloudflare Workers with Workers Static Assets for frontend hosting and API routes.
 - Cloudflare D1 for structured cloud project data when accounts and synchronization are introduced.
-- Cloudflare R2 for private PDFs, project backup objects and original uploaded files.
+- Cloudflare Workers KV for private PDFs, project backup objects and original uploaded files (current implementation; R2 is a future scale-up option).
 - IndexedDB for local-first/offline project editing.
 - Vector PDF renderer using physical page units.
 - Cloudflare Workers Builds connected to GitHub for automated builds and deployment.
 
-This is a proposed architecture. Cloudflare resources have not yet been provisioned and production infrastructure is not yet deployed.
+Current implementation status (30 November 2026): the `surveydraft-ng` Worker is deployed with Workers Static Assets, D1 (`surveydraft-ng-db`), Workers KV (`surveydraft-ng-files`) and Cloudflare Access bindings. The React/Vite application also has a separate Cloudflare Pages QA preview. The Pages preview is not the production Worker deployment.
 
 ## 2. Flat repository structure — mandatory
 
@@ -92,7 +92,7 @@ D1 is accessed from a Worker through a database binding. Review current D1 limit
 
 ### 3.3 R2 — file and object storage
 
-Use R2 for binary objects:
+Use Workers KV for the current small private binary objects (the current implementation). Use R2 only when file volume, object size or throughput requires it:
 - Generated survey-plan PDF files.
 - User-requested project backup archives/JSON snapshots.
 - Original coordinate import files when the user chooses to retain them.
@@ -100,12 +100,12 @@ Use R2 for binary objects:
 
 Store metadata and ownership/access references in D1. Keep buckets private by default. Route file access through authenticated Worker logic or carefully scoped temporary access; never make project PDFs public by default.
 
-R2 can be bound directly to a Worker:
+Workers KV is bound directly to the Worker for current private file storage. R2 can be bound directly to a Worker as a future migration:
 - https://developers.cloudflare.com/r2/get-started/workers-api/
 
 ### 3.4 Workers Builds — Git deployment
 
-Connect the GitHub repository to Cloudflare Workers Builds:
+Deploy the Worker from the approved production branch using the configured Worker deployment workflow. The separate Pages QA project builds feature-branch previews; its Wrangler warning is expected because `wrangler.json` describes the Worker, not a Pages project:
 - Production deployment from the approved production branch.
 - Preview deployment from supported feature branches/PRs.
 - Build and deployment feedback visible in the development workflow.
@@ -217,14 +217,14 @@ MVP:
 Cloud phase:
 - Worker API with explicit authentication and authorization.
 - D1 for relational records.
-- R2 for private file objects.
+- Workers KV for current private file objects; R2 is a future scale-up option.
 - Optional cloud sync and conflict resolution.
 - Data export and account deletion controls.
 - Separate preview and production environments.
 
 ## 9. CLI and deployment configuration
 
-This repository has not yet adopted Wrangler configuration. Follow the current Cloudflare guidance for a new project and use the supported Cloudflare CLI workflow. Do not add `wrangler.toml`, `wrangler.json` or `wrangler.jsonc` unless we explicitly choose to adopt Wrangler. Keep deployment configuration at the repository root and do not introduce deployment subfolders.
+The repository uses a root-level `wrangler.json` for the production Workers + Static Assets deployment. The separate Pages QA preview currently detects this file and logs a warning because it is not a Pages-specific Wrangler configuration. This warning is isolated to the Pages preview; do not remove or replace the Worker configuration to silence it. Keep deployment configuration at the repository root and do not introduce deployment subfolders.
 
 Before wiring resources, inspect the active Cloudflare account and select/create only the required Worker, D1 database, R2 bucket and Git integration. Never put account tokens in repository files.
 
