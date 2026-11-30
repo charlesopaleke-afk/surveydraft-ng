@@ -1108,7 +1108,7 @@ export default function App() {
     if (!point) return;
     event.preventDefault();
     sheetTextDragRef.current = { id, pointerId: event.pointerId };
-    event.currentTarget.querySelector('svg')?.setPointerCapture?.(event.pointerId);
+    event.currentTarget.setPointerCapture?.(event.pointerId);
     setSelectedSheetTextId(id);
   };
 
@@ -1126,8 +1126,7 @@ export default function App() {
     const drag = sheetTextDragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
     sheetTextDragRef.current = null;
-    const svg = event.currentTarget.querySelector('svg');
-    try { if (svg?.hasPointerCapture?.(event.pointerId)) svg.releasePointerCapture(event.pointerId); } catch {}
+    try { if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); } catch {}
   };
 
   const downloadPlanPdf = () => {
