@@ -95,12 +95,21 @@ function textBounds(x, y, text, size, align = 'center') {
 function overlaps(a, b, gap = 0.65) {
   return a.left < b.right + gap && a.right + gap > b.left && a.bottom < b.top + gap && a.top + gap > b.bottom;
 }
-function distanceToSegment(point, start, end) {\n  const dx = end.x - start.x, dy = end.y - start.y;\n  const lengthSquared = dx * dx + dy * dy || 1;\n  const t = Math.max(0, Math.min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / lengthSquared));\n  return Math.hypot(point.x - (start.x + t * dx), point.y - (start.y + t * dy));\n}\nfunction addPlacedLabel(commands, occupied, frame, candidates, text, size, options = {}, segments = []) {
+function distanceToSegment(point, start, end) {
+  const dx = end.x - start.x, dy = end.y - start.y;
+  const lengthSquared = dx * dx + dy * dy || 1;
+  const t = Math.max(0, Math.min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / lengthSquared));
+  return Math.hypot(point.x - (start.x + t * dx), point.y - (start.y + t * dy));
+}
+function addPlacedLabel(commands, occupied, frame, candidates, text, size, options = {}, segments = []) {
   if (!String(text ?? '').trim()) return false;
   for (const candidate of candidates) {
     const bounds = textBounds(candidate.x, candidate.y, text, size, candidate.align ?? 'center');
     const inside = bounds.left >= frame.x + 1 && bounds.right <= frame.x + frame.width - 1 && bounds.bottom >= frame.y + 1 && bounds.top <= frame.y + frame.height - 1;
-    const center = { x: (bounds.left + bounds.right) / 2, y: (bounds.bottom + bounds.top) / 2 };\n    const clearance = Math.hypot(bounds.right - bounds.left, bounds.top - bounds.bottom) / 2 + 0.35;\n    const clearsLines = segments.every(segment => distanceToSegment(center, segment.start, segment.end) >= clearance);\n    if (inside && clearsLines && !occupied.some(box => overlaps(bounds, box))) {
+    const center = { x: (bounds.left + bounds.right) / 2, y: (bounds.bottom + bounds.top) / 2 };
+    const clearance = Math.hypot(bounds.right - bounds.left, bounds.top - bounds.bottom) / 2 + 0.35;
+    const clearsLines = segments.every(segment => distanceToSegment(center, segment.start, segment.end) >= clearance);
+    if (inside && clearsLines && !occupied.some(box => overlaps(bounds, box))) {
       addText(commands, candidate.x, candidate.y, text, size, { ...options, align: candidate.align ?? 'center' });
       occupied.push(bounds);
       return true;
@@ -211,7 +220,8 @@ export function createSurveyPlanModel({
   const parcelPagePoints = result.points.map(projectToPage);
   commands.push({ type: 'polyline', points: [...parcelPagePoints, parcelPagePoints[0]], stroke: COLORS.blue, lineWidth: 0.55, fill: null });
   const labelFrame = { x: frame.x + 2, y: mapBottom + 1, width: frame.width - 4, height: Math.max(1, mapTop - mapBottom - 2) };
-  const parcelSegments = parcelPagePoints.map((point, index) => ({ start: point, end: parcelPagePoints[(index + 1) % parcelPagePoints.length] }));\n  const occupiedLabelBoxes = [];
+  const parcelSegments = parcelPagePoints.map((point, index) => ({ start: point, end: parcelPagePoints[(index + 1) % parcelPagePoints.length] }));
+  const occupiedLabelBoxes = [];
   let unresolvedLabelCount = 0;
   const labelCandidates = (x, y, radius) => [
     { x, y: y + radius, align: 'center' }, { x: x + radius, y, align: 'left' },
@@ -237,7 +247,10 @@ export function createSurveyPlanModel({
     if (!addPlacedLabel(commands, occupiedLabelBoxes, labelFrame, bearingCandidates, segment.quadrantBearing ?? '', 4.1, { color: COLORS.muted })) unresolvedLabelCount += 1;
   });
 
-  fit.labelsFit = unresolvedLabelCount === 0;\n  fit.fits = fit.fits && fit.labelsFit;\n\n  if (scheduleGroupCount && scheduleFits) {
+  fit.labelsFit = unresolvedLabelCount === 0;
+  fit.fits = fit.fits && fit.labelsFit;
+
+  if (scheduleGroupCount && scheduleFits) {
     const scheduleWidth = frame.width - 16;
     const groupWidth = scheduleWidth / scheduleGroupCount;
     const rowHeight = 3.4;
