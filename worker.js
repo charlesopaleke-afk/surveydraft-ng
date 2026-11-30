@@ -317,7 +317,7 @@ async function handleProjects(request, env, user, url) {
       if (!result.meta?.changes) {
         return apiError(409, "SYNC_CONFLICT", "The cloud project changed during this sync. Reload it and compare changes.");
       }
-      await writeSyncEvent(env, user.id, projectId, "project.update");
+      try { await writeSyncEvent(env, user.id, projectId, "project.update"); } catch { /* Keep the committed project available if audit logging is temporarily unavailable. */ }
       return json({ project, createdAt: existing.created_at, updatedAt: now });
     }
 
@@ -334,7 +334,7 @@ async function handleProjects(request, env, user, url) {
       await env.DB.prepare(
         "DELETE FROM projects WHERE id = ? AND owner_id = ?"
       ).bind(projectId, user.id).run();
-      await writeSyncEvent(env, user.id, projectId, "project.delete");
+      try { await writeSyncEvent(env, user.id, projectId, "project.delete"); } catch { /* The project deletion is already complete. */ }
       return json({ deleted: true });
     }
   }
@@ -380,10 +380,14 @@ async function handleProjectFiles(request, env, user, url) {
       await env.DB.prepare(
         "INSERT INTO project_files (id, project_id, owner_id, object_key, mime_type, file_size, created_at, file_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
       ).bind(id, projectId, user.id, objectKey, mimeType, bytes.byteLength, createdAt, fileName).run();
-      await writeSyncEvent(env, user.id, projectId, "file.upload");
     } catch {
       await env.FILES.delete(objectKey);
       return apiError(503, "FILE_METADATA_FAILED", "The file could not be registered. Please retry the upload.");
+    }
+    try {
+      await writeSyncEvent(env, user.id, projectId, "file.upload");
+    } catch {
+      // Storage and metadata are already committed; audit logging failure must not orphan the file.
     }
     return json({ file: { id, projectId, fileName, mimeType, fileSize: bytes.byteLength, createdAt } }, 201);
   }
@@ -417,7 +421,7 @@ async function handleProjectFiles(request, env, user, url) {
     await env.DB.prepare(
       "DELETE FROM project_files WHERE id = ? AND project_id = ? AND owner_id = ?"
     ).bind(fileId, projectId, user.id).run();
-    await writeSyncEvent(env, user.id, projectId, "file.delete");
+    try { await writeSyncEvent(env, user.id, projectId, "file.delete"); } catch { /* File deletion is already complete. */ }
     return json({ deleted: true });
   }
 
