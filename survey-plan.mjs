@@ -210,6 +210,7 @@ export function createSurveyPlanModel({
   // Coordinate-to-paper conversion is fixed by the selected scale. It is never auto-fitted.
   const parcelPagePoints = result.points.map(projectToPage);
   commands.push({ type: 'polyline', points: [...parcelPagePoints, parcelPagePoints[0]], stroke: COLORS.blue, lineWidth: 0.55, fill: null });
+  const labelFrame = { x: frame.x + 2, y: mapBottom + 1, width: frame.width - 4, height: Math.max(1, mapTop - mapBottom - 2) };
   const occupiedLabelBoxes = [];
   let unresolvedLabelCount = 0;
   const labelCandidates = (x, y, radius) => [
@@ -222,7 +223,7 @@ export function createSurveyPlanModel({
     const source = result.points[index];
     commands.push({ type: 'circle', x: point.x, y: point.y, radius: 0.85, stroke: COLORS.blue, fill: COLORS.white, lineWidth: 0.35 });
     const beacon = String(source.beaconId || source.id || ('P' + (index + 1)));
-    if (!addPlacedLabel(commands, occupiedLabelBoxes, frame, labelCandidates(point.x, point.y, 3.4), beacon, 5.2, { bold: true, color: COLORS.blue })) unresolvedLabelCount += 1;
+    if (!addPlacedLabel(commands, occupiedLabelBoxes, labelFrame, labelCandidates(point.x, point.y, 3.4), beacon, 5.2, { bold: true, color: COLORS.blue })) unresolvedLabelCount += 1;
     const next = parcelPagePoints[(index + 1) % parcelPagePoints.length];
     const segment = result.segments[index];
     const dx = next.x - point.x, dy = next.y - point.y;
@@ -231,9 +232,9 @@ export function createSurveyPlanModel({
     const midX = (point.x + next.x) / 2, midY = (point.y + next.y) / 2;
     const offsets = [3.2, -3.2, 5.2, -5.2, 7.2, -7.2, 9.2, -9.2];
     const distanceCandidates = offsets.map(offset => ({ x: midX + nx * offset, y: midY + ny * offset, align: 'center' }));
-    if (!addPlacedLabel(commands, occupiedLabelBoxes, frame, distanceCandidates, fmt(segment.distance, 2) + ' ' + unit, 4.7, { color: COLORS.ink })) unresolvedLabelCount += 1;
+    if (!addPlacedLabel(commands, occupiedLabelBoxes, labelFrame, distanceCandidates, fmt(segment.distance, 2) + ' ' + unit, 4.7, { color: COLORS.ink })) unresolvedLabelCount += 1;
     const bearingCandidates = offsets.map(offset => ({ x: midX + nx * offset, y: midY + ny * offset - 2.5, align: 'center' }));
-    if (!addPlacedLabel(commands, occupiedLabelBoxes, frame, bearingCandidates, segment.quadrantBearing ?? '', 4.1, { color: COLORS.muted })) unresolvedLabelCount += 1;
+    if (!addPlacedLabel(commands, occupiedLabelBoxes, labelFrame, bearingCandidates, segment.quadrantBearing ?? '', 4.1, { color: COLORS.muted })) unresolvedLabelCount += 1;
   });
 
   if (scheduleGroupCount && scheduleFits) {
@@ -358,7 +359,7 @@ export function createSurveyPlanModel({
     scaleFactorNote: String(scaleFactorNote || ''),
     includeCoordinateSchedule: scheduleEnabled,
     schedule: { enabled: scheduleEnabled, groups: scheduleGroupCount, rowsPerGroup: scheduleRows, fits: scheduleFits, heightMm: scheduleHeight },
-    annotationLayout: { labelsPlaced: result.points.length * 3 - unresolvedLabelCount, labelsExpected: result.points.length * 3, unresolvedLabels: unresolvedLabelCount, collisionAware: true },
+    annotationLayout: { labelsPlaced: result.points.length * 3 - unresolvedLabelCount, labelsExpected: result.points.length * 3, unresolvedLabels: unresolvedLabelCount, collisionAware: true, occupiedLabelBoxes },
     placement: { xMm: offsetXmm, yMm: offsetYmm },
     scale: denominator,
     unit,
