@@ -404,7 +404,7 @@ export function createSurveyPlanModel({
   addText(commands, leftEdge + 2, bottomY, normalizedDetails.planNumber || 'TO BE ASSIGNED', 4.5, { bold: true });
   addText(commands, rightEdge + 2, topY, 'DRAFT COPY', 4.6, { bold: true, align: 'center', color: template.borderColor });
   addText(commands, rightEdge + 2, bottomY, 'FOR PROFESSIONAL REVIEW', 3.8, { align: 'center' });
-  addText(commands, block.x + 2, block.y + 1.5, 'DATE: ' + (normalizedDetails.surveyDate || 'NOT SPECIFIED') + '  |  SCALE 1:' + denominator + '  |  AREA: ' + fmt(result.area, 2), 3.9, { color: COLORS.muted });
+  addText(commands, block.x + 2, block.y + 1.5, 'DATE: ' + (normalizedDetails.surveyDate || 'NOT SPECIFIED') + '  |  SCALE 1:' + denominator + '  |  AREA: ' + fmt(result.area, 2) + ' ' + (result.areaUnit ?? (unit === 'm' ? 'm²' : 'ft²')), 3.9, { color: COLORS.muted });
   addText(commands, block.x + block.width - 2, block.y + 1.5, 'CRS: ' + crs + (crsConfirmed ? ' (CONFIRMED)' : ' (UNCONFIRMED)'), 3.8, { align: 'right', color: COLORS.muted });
   if (String(scaleFactorNote || '').trim()) addText(commands, page.width / 2, block.y + block.height + 2, 'SCALE FACTOR / VECTOR NOTE: ' + scaleFactorNote, 4, { align: 'center', color: COLORS.muted });
   addText(commands, page.width / 2, block.y + block.height + 5.5, 'DRAFT - NOT FOR LODGEMENT OR CERTIFICATION', 4.2, { bold: true, align: 'center', color: template.borderColor });

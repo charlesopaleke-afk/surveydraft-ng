@@ -345,3 +345,10 @@ test('sync baselines are stored per project and tolerate broken storage', () => 
   assert.equal(getCloudBaseline('p1', broken), null);
   assert.doesNotThrow(() => setCloudBaseline('p1', '2026-12-01T10:00:00.000Z', broken));
 });
+
+test('the title-block footer states the area unit', () => {
+  const metric = createSurveyPlanModel({ points: square(), scale: 1000, includeCoordinateSchedule: false });
+  assert.ok(metric.commands.some(c => c.type === 'text' && /AREA: 10000\.00 m²$/.test(c.text)));
+  const feet = createSurveyPlanModel({ points: square(), unit: 'ft', scale: 1000, includeCoordinateSchedule: false });
+  assert.ok(feet.commands.some(c => c.type === 'text' && /AREA: 10000\.00 ft²$/.test(c.text)));
+});

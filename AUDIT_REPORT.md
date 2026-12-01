@@ -68,10 +68,10 @@ Note: template layout is a surveyor-review item; the north-arrow position was no
 | M3 | `isClosedWithinTolerance` used a fixed 1e-12 absolute tolerance, so a perfect closed traverse with ~1 km sides reported "not closed" and a meaningless precision of ~6e15 (`traverse.mjs`) | Fixed + test |
 | M4 | `sync_events` table was missing from `surveydraft-schema.sql` (it exists in the deployed D1); a project create returned 500 after inserting if the audit write failed (`worker.js`) | Schema and Worker fixed. Worker change checked for syntax only; its tests need `jose`. |
 | M5 | `GET /api/projects` returns full JSON of up to 500 projects (up to 1 MiB each) and the old sync called it once per project | Client fixed (single-project fetch). Server list endpoint unchanged — Open |
-| M6 | No Content-Security-Policy header | Open. Recommend `Content-Security-Policy-Report-Only` first, then enforce (`script-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'`); needs browser testing |
+| M6 | No Content-Security-Policy header | Report-only header added (observes, blocks nothing). Enforcing it is Open and needs browser testing: `script-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'` (`script-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'`); needs browser testing |
 | M7 | Docs claimed A4/A3 landscape; code and UI are portrait only; test count claim (100) not reproducible | Docs corrected |
 | M8 | Dense or tall parcels, or more than 30 vertices with a schedule, are blocked from export; no landscape, larger sheet or continuation sheets | Open (by design; needs product decision) |
-| M9 | `ft` is treated as the international foot (0.3048); US survey foot is not distinguished; area and title-block "AREA" values lack a unit and are grid (not ground) area | Open — surveyor decision needed |
+| M9 | `ft` is treated as the international foot (0.3048); US survey foot is not distinguished; title-block "AREA" now states its unit (fixed). Foot definition and grid-vs-ground area labelling | Open — surveyor decision needed |
 | M10 | Autosave is last-write-wins across browser tabs; a new unsaved project is not autosaved | Unload warning added for edited, never-saved projects. Multi-tab protection Open |
 | M11 | Cloud ownership is the Access `sub`; changing identity provider would orphan existing cloud data | Open (design note) |
 
