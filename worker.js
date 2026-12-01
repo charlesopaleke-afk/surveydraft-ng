@@ -231,7 +231,7 @@ async function handleProjects(request, env, user, url) {
       return apiError(409, "PROJECT_ALREADY_EXISTS", "A project with this ID already exists in cloud storage.");
     }
 
-    await writeSyncEvent(env, user.id, project.id, "project.create");
+    try { await writeSyncEvent(env, user.id, project.id, "project.create"); } catch { /* The project is already stored; audit logging must not turn a successful create into a failure. */ }
     return json({ project, createdAt: now, updatedAt: now }, 201);
   }
 

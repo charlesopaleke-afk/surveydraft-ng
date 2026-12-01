@@ -21,7 +21,7 @@ import {
   parseDrawingVertices,
   screenPointToDrawingCoordinate
 } from './drawing.mjs';
-import { createSurveyPlanModel, renderSurveyPlanSvg, buildSurveyPlanPdf, SURVEY_PLAN_TEMPLATES } from './survey-plan.mjs';
+import { createSurveyPlanModel, renderSurveyPlanSvg, buildSurveyPlanPdf, describePdfTextLoss, SURVEY_PLAN_TEMPLATES } from './survey-plan.mjs';
 import { createSheetText, detectSheetTextCollisions } from './sheet-text.mjs';
 import {
   saveProject,
@@ -34,6 +34,10 @@ import {
 import {
   getCurrentUser,
   listCloudProjects,
+  getCloudProject,
+  getCloudBaseline,
+  setCloudBaseline,
+  planCloudSync,
   createCloudProject,
   updateCloudProject,
   listCloudFiles,
@@ -522,6 +526,15 @@ export default function App() {
       const parsed = parseCoordinateCsv(await file.text());
       setImportErrors(parsed.errors);
       if (parsed.points.length >= 3) {
+        const skipped = parsed.skippedRowCount ?? 0;
+        if (skipped > 0 && !window.confirm(skipped + ' row(s) could not be read and were skipped, so the plotted parcel would be missing those vertices. Import the remaining ' + parsed.points.length + ' points anyway?')) {
+          setMessage('Import cancelled. Existing points were kept; fix the skipped rows listed in the warnings and import again.');
+          return;
+        }
+        if (points.length > 0 && !window.confirm('Replace the ' + points.length + ' coordinate row(s) currently in this project with ' + parsed.points.length + ' imported points?')) {
+          setMessage('Import cancelled. Existing points were kept.');
+          return;
+        }
         setPoints(parsed.points);
         setMessage('Imported ' + parsed.points.length + ' coordinate points from ' + file.name + '.');
       } else {
@@ -664,28 +677,48 @@ export default function App() {
     return saveProject(input);
   };
 
+  // The PDF font cannot draw every character (e.g. Yoruba under-dot vowels). Never
+  // print different text silently: show exactly what will change and ask first.
+  const confirmPdfTextLoss = model => {
+    const losses = describePdfTextLoss(model);
+    if (!losses.length) return true;
+    const lines = losses.slice(0, 6).map(item => '"' + item.original + '" will print as "' + item.printed + '"');
+    return window.confirm('The PDF font cannot print some characters exactly:\n\n' + lines.join('\n') +
+      (losses.length > 6 ? '\n...and ' + (losses.length - 6) + ' more' : '') +
+      '\n\nThe on-screen preview shows the original text. Export the PDF with these substitutions?');
+  };
+
   const syncOneProject = async localRecord => {
-    const projects = await listCloudProjects();
-    const remote = projects.find(project => project.id === localRecord.id);
-    if (!remote) {
-      await createCloudProject(localRecord);
+    // Fetch only this project (not every cloud project) and decide from the
+    // timestamp this device last synchronised, so edits made on another device
+    // are never overwritten just because this device's clock or edit is newer.
+    const remote = await getCloudProject(localRecord.id);
+    const plan = planCloudSync({
+      localRecord,
+      remote,
+      baseline: getCloudBaseline(localRecord.id),
+      sameContent: remote ? sameCloudProjectContent(localRecord, remote.project) : false
+    });
+
+    if (plan.action === 'upload') {
+      const created = await createCloudProject(localRecord);
+      setCloudBaseline(localRecord.id, created.updatedAt);
       await refreshCloudProjects();
       return 'uploaded';
     }
-    if (sameCloudProjectContent(localRecord, remote.project)) {
+    if (plan.action === 'current') {
+      setCloudBaseline(localRecord.id, plan.baseline);
       await refreshCloudProjects();
       return 'current';
     }
-
-    const localTime = Date.parse(localRecord.updatedAt ?? '');
-    const remoteProjectTime = Date.parse(remote.project?.updatedAt ?? remote.updatedAt ?? '');
-    if (!Number.isFinite(localTime) || !Number.isFinite(remoteProjectTime) || localTime <= remoteProjectTime) {
-      const conflict = new Error('This cloud project is newer than or differs from the local copy. Pull the cloud version or compare backups before syncing.');
+    if (plan.action === 'conflict') {
+      const conflict = new Error(plan.message);
       conflict.code = 'SYNC_CONFLICT';
       throw conflict;
     }
 
-    await updateCloudProject(localRecord, remote.updatedAt);
+    const updated = await updateCloudProject(localRecord, plan.expectedUpdatedAt);
+    setCloudBaseline(localRecord.id, updated.updatedAt);
     await refreshCloudProjects();
     return 'updated';
   };
@@ -759,6 +792,7 @@ export default function App() {
     setCloudBusy(true);
     try {
       const record = await saveProject(remote.project);
+      setCloudBaseline(record.id, remote.updatedAt);
       setActiveProjectId(record.id);
       setProjectStatus('draft');
       setSelectedProjectId(record.id);
@@ -824,6 +858,7 @@ export default function App() {
       const localRecord = await getCurrentProjectRecord();
       setActiveProjectId(localRecord.id);
       await syncOneProject(localRecord);
+      if (!confirmPdfTextLoss(planModel)) throw new Error('Upload cancelled: some text cannot be printed exactly in the PDF font.');
       const bytes = buildSurveyPlanPdf(planModel);
       const safeName = (localRecord.name || 'survey-plan').replace(/[^a-z0-9-_]+/gi, '-');
       const file = new File([bytes], safeName + '-' + pageSize.toLowerCase() + '-1-' + planScale + '.pdf', { type: 'application/pdf' });
@@ -1004,6 +1039,11 @@ export default function App() {
     if (!file) return;
     try {
       const record = parseProjectBackup(await file.text());
+      const existingLocal = savedProjects.find(project => project.id === record.id);
+      if (existingLocal && !window.confirm('A saved project with this ID ("' + existingLocal.name + '", last saved ' + existingLocal.updatedAt + ') already exists in this browser. Restoring this backup will replace it, including any newer edits. Continue?')) {
+        setMessage('Restore cancelled. The existing local project was not changed.');
+        return;
+      }
       const saved = await saveProject(record);
       setActiveProjectId(saved.id);
       setSelectedProjectId(saved.id);
@@ -1132,6 +1172,7 @@ export default function App() {
   const downloadPlanPdf = () => {
     try {
       if (!planModel || planModel.error) throw new Error(planModel?.error ?? 'Valid parcel coordinates are required.');
+      if (!confirmPdfTextLoss(planModel)) { setMessage('PDF export cancelled. Edit the text that cannot be printed exactly, then export again.'); return; }
       const bytes = buildSurveyPlanPdf(planModel);
       const blob = new Blob([bytes], { type: 'application/pdf' });
       const url = URL.createObjectURL(blob);

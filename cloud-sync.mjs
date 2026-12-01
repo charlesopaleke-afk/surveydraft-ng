@@ -72,6 +72,16 @@ export async function listCloudProjects() {
   return Array.isArray(payload.projects) ? payload.projects : [];
 }
 
+// Returns the cloud copy of one project, or null when it does not exist yet.
+export async function getCloudProject(projectId) {
+  try {
+    return await request('/api/projects/' + encodeURIComponent(projectId));
+  } catch (error) {
+    if (error instanceof CloudApiError && error.status === 404 && error.code === 'PROJECT_NOT_FOUND') return null;
+    throw error;
+  }
+}
+
 export function createCloudProject(project) {
   return request('/api/projects', {
     method: 'POST',
@@ -136,4 +146,80 @@ export function cloudLoginUrl() {
 
 export function cloudLogoutUrl() {
   return '/cdn-cgi/access/logout';
+}
+
+// --- Sync baselines ---------------------------------------------------------
+// The cloud API rejects a write whose expectedUpdatedAt is not the cloud copy's
+// current timestamp. That only protects newer cloud edits if expectedUpdatedAt is
+// the timestamp this device last synchronised, NOT a value fetched just before
+// writing. The baseline is therefore remembered per project on this device.
+const BASELINE_STORAGE_KEY = 'surveydraft-ng-cloud-baselines-v1';
+
+function readBaselines(storage) {
+  try {
+    const parsed = JSON.parse(storage?.getItem(BASELINE_STORAGE_KEY) ?? '{}');
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function getCloudBaseline(projectId, storage = globalThis.localStorage) {
+  const value = readBaselines(storage)[String(projectId)];
+  return typeof value === 'string' && value ? value : null;
+}
+
+export function setCloudBaseline(projectId, serverUpdatedAt, storage = globalThis.localStorage) {
+  if (typeof serverUpdatedAt !== 'string' || !serverUpdatedAt) return;
+  try {
+    const baselines = readBaselines(storage);
+    baselines[String(projectId)] = serverUpdatedAt;
+    storage?.setItem(BASELINE_STORAGE_KEY, JSON.stringify(baselines));
+  } catch {
+    // Storage may be unavailable (private mode). Without a baseline the next sync
+    // falls back to the stricter conflict path rather than overwriting.
+  }
+}
+
+export function clearCloudBaseline(projectId, storage = globalThis.localStorage) {
+  try {
+    const baselines = readBaselines(storage);
+    delete baselines[String(projectId)];
+    storage?.setItem(BASELINE_STORAGE_KEY, JSON.stringify(baselines));
+  } catch { /* nothing to clear */ }
+}
+
+/**
+ * Decide what a sync of one local project may do. Pure so it can be tested.
+ * remote: { updatedAt, project } or null. baseline: server updatedAt last synced here.
+ * sameContent: local and cloud project content are identical (timestamps ignored).
+ */
+export function planCloudSync({ localRecord, remote, baseline, sameContent }) {
+  if (!remote) return { action: 'upload' };
+  if (sameContent) return { action: 'current', baseline: remote.updatedAt };
+
+  if (baseline) {
+    if (baseline !== remote.updatedAt) {
+      return {
+        action: 'conflict',
+        reason: 'remote-changed',
+        message: 'The cloud copy changed after this device last synced it (for example from another device). Pull the cloud version or compare backups before syncing; nothing was overwritten.'
+      };
+    }
+    return { action: 'update', expectedUpdatedAt: remote.updatedAt };
+  }
+
+  // No baseline: this device has not synced the project since baselines were
+  // introduced. Fall back to comparing project timestamps, still refusing to
+  // overwrite a cloud copy that looks newer or cannot be compared.
+  const localTime = Date.parse(localRecord?.updatedAt ?? '');
+  const remoteTime = Date.parse(remote.project?.updatedAt ?? remote.updatedAt ?? '');
+  if (!Number.isFinite(localTime) || !Number.isFinite(remoteTime) || localTime <= remoteTime) {
+    return {
+      action: 'conflict',
+      reason: 'no-baseline',
+      message: 'This cloud project is newer than or differs from the local copy. Pull the cloud version or compare backups before syncing.'
+    };
+  }
+  return { action: 'update', expectedUpdatedAt: remote.updatedAt };
 }

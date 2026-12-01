@@ -23,3 +23,13 @@ CREATE TABLE IF NOT EXISTS project_files (
   FOREIGN KEY(project_id) REFERENCES projects(id)
 );
 CREATE INDEX IF NOT EXISTS idx_project_files_owner ON project_files(owner_id);
+-- Audit trail written by worker.js for project and file events. This matches the
+-- table already present in the deployed D1 database (it was missing from this file).
+CREATE TABLE IF NOT EXISTS sync_events (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL,
+  project_id TEXT NOT NULL,
+  event_type TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sync_events_owner_created ON sync_events(owner_id, created_at DESC);
