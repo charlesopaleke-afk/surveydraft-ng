@@ -357,3 +357,8 @@ test('vector PDF exports custom text in all four bold and italic font combinatio
   assert.match(plan, /Helvetica-BoldOblique/);
   assert.match(plan, /\/F4 7 0 R >> >> \/Contents 8 0 R/);
 });
+
+test('closing the tab warns about an unsaved, edited new project', () => {
+  assert.match(app, /addEventListener\('beforeunload', warn\)/);
+  assert.match(app, /removeEventListener\('beforeunload', warn\)/);
+});

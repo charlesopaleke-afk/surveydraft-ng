@@ -13,7 +13,7 @@ Audit date: 2026-12-01 · Branch: `audit/full-repo-review` (from `main` at `8cbd
 | Run | Result |
 |---|---|
 | Original `main`, `node --test` on 4 files | 95 passed, 1 failed (the Worker-auth file could not load: `jose` not installed) |
-| This branch, 4 runnable files (computation, audit-fixes, app-contract, sheet-text) | 124 passed, 0 failed |
+| This branch, 4 runnable files (computation, audit-fixes, app-contract, sheet-text) | 125 passed, 0 failed |
 | New tests run against original code (new exports stubbed) | 20 of 26 failed as intended; the 6 that passed are benchmark/guard tests of behaviour that was already correct |
 | `npm run build` | **Not run** (dependencies unavailable) |
 | JSX syntax | `App.jsx` and `main.jsx` parse with esbuild (syntax only; no bundle or runtime check) |
@@ -72,7 +72,7 @@ Note: template layout is a surveyor-review item; the north-arrow position was no
 | M7 | Docs claimed A4/A3 landscape; code and UI are portrait only; test count claim (100) not reproducible | Docs corrected |
 | M8 | Dense or tall parcels, or more than 30 vertices with a schedule, are blocked from export; no landscape, larger sheet or continuation sheets | Open (by design; needs product decision) |
 | M9 | `ft` is treated as the international foot (0.3048); US survey foot is not distinguished; area and title-block "AREA" values lack a unit and are grid (not ground) area | Open — surveyor decision needed |
-| M10 | Autosave is last-write-wins across browser tabs; a new unsaved project is not autosaved and there is no unload warning | Open |
+| M10 | Autosave is last-write-wins across browser tabs; a new unsaved project is not autosaved | Unload warning added for edited, never-saved projects. Multi-tab protection Open |
 | M11 | Cloud ownership is the Access `sub`; changing identity provider would orphan existing cloud data | Open (design note) |
 
 ### LOW
@@ -106,7 +106,7 @@ React 19 + Vite 8 PWA, plain ES-module computation core separated from UI (good)
 4. Report-only CSP, then enforce (M6).
 5. Decide landscape / larger sheet / continuation sheets (M8) and foot definition and ground-vs-grid area labelling (M9) with a licensed surveyor.
 6. Embedded font for Yoruba letters (C2 residual).
-7. Multi-tab save protection and unload warning (M10).
+7. Multi-tab save protection (M10).
 
 ## 7. Release-readiness assessment
 

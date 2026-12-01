@@ -471,6 +471,18 @@ export default function App() {
     syncAnnotationHistory();
   };
 
+  // A project that has never been saved is not autosaved, so warn before the tab
+  // closes if the person has changed the coordinates from the sample data.
+  useEffect(() => {
+    if (activeProjectId || JSON.stringify(points) === JSON.stringify(SAMPLE_POINTS)) return undefined;
+    const warn = event => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [activeProjectId, points]);
+
   useEffect(() => {
     const handleDrawingHistoryShortcut = event => {
       if (activeTab !== 'drawing' || !(event.metaKey || event.ctrlKey) || event.altKey) return;
