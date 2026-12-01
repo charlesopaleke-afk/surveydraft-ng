@@ -39,7 +39,7 @@
 - [x] Screen-only zoom in/out, fit-to-view and pointer-drag panning are implemented; survey coordinates and PDF page scale remain unchanged.
 
 ## E. Layout
-- [x] Current prototype supports A4 and A3 landscape sheets; portrait orientation is not implemented.
+- [x] Current prototype supports A4 and A3 portrait sheets; landscape orientation and continuation sheets are not implemented.
 - [x] Drawing frame is defined in physical millimetres inside a double-line border and above a configurable title block.
 - [x] A plot that does not fit causes a visible warning; PDF export is blocked and the selected scale is never silently changed.
 - [x] Title-block fields include owner, locality, LGA, state, surveyor name, registration number, plan number and survey date.
@@ -53,7 +53,7 @@
 
 ## F. PDF export
 - [x] Export produces a vector-based PDF from drawing commands rather than a screenshot.
-- [x] A4/A3 landscape page dimensions are set in the PDF page MediaBox.
+- [x] A4/A3 portrait page dimensions (210 × 297 mm and 297 × 420 mm) are set in the PDF page MediaBox; verified by an automated test.
 - [x] Model-level physical scale conversion is covered by tests for metre and feet projects.
 - [x] Page placement offsets and fixed-scale invariance are covered by tests.
 - [x] Template profiles, coordinate schedules and scale-factor note handling are covered by tests.

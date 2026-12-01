@@ -274,12 +274,35 @@ test('Cloudflare sync workspace exposes authenticated login, local-to-cloud sync
   assert.match(app, /cloudLogoutUrl\(\)/);
 });
 
-test('Cloud project updates require conflict-aware timestamps and do not silently replace newer cloud copies', () => {
-  assert.match(app, /updateCloudProject\(localRecord, remote\.updatedAt\)/);
+test('Cloud project updates only overwrite the cloud copy this device last synchronised', () => {
+  // The expected timestamp must come from the stored baseline via planCloudSync, never
+  // from a cloud timestamp fetched just before the write (that defeats stale-update protection).
+  assert.match(app, /planCloudSync\(/);
+  assert.match(app, /baseline: getCloudBaseline\(localRecord\.id\)/);
+  assert.match(app, /updateCloudProject\(localRecord, plan\.expectedUpdatedAt\)/);
+  assert.doesNotMatch(app, /updateCloudProject\(localRecord, remote\.updatedAt\)/);
+  assert.match(app, /setCloudBaseline\(localRecord\.id, updated\.updatedAt\)/);
+  assert.match(app, /setCloudBaseline\(record\.id, remote\.updatedAt\)/);
   assert.match(app, /SYNC_CONFLICT/);
-  assert.match(app, /localTime <= remoteProjectTime/);
   assert.match(app, /sameCloudProjectContent/);
-  assert.match(app, /Pull the cloud version or compare backups/);
+  assert.match(cloudSync, /export function planCloudSync/);
+  assert.match(cloudSync, /Pull the cloud version or compare backups/);
+});
+
+test('sync fetches the single project instead of listing every cloud project', () => {
+  assert.match(app, /await getCloudProject\(localRecord\.id\)/);
+  assert.match(cloudSync, /export async function getCloudProject/);
+});
+
+test('destructive imports and restores ask before replacing local data', () => {
+  assert.match(app, /Restoring this backup will replace it/);
+  assert.match(app, /could not be read and were skipped/);
+  assert.match(app, /Replace the ' \+ points\.length/);
+});
+
+test('PDF export tells the person before characters are substituted', () => {
+  assert.match(app, /describePdfTextLoss\(model\)/);
+  assert.equal((app.match(/confirmPdfTextLoss\(planModel\)/g) ?? []).length, 2);
 });
 
 test('Cloud sync client sends same-origin authenticated requests without caching private API responses', () => {

@@ -50,7 +50,7 @@
 **Exit:** User can create and directly edit contextual linework independently from surveyed parcel coordinates. Browser-level pointer interactions, touch behaviour, persistence and printed PDF validation remain required. The combined Node.js suite defines 80 computation and app-contract tests.
 
 ## Milestone 4 — Layout and vector PDF [PARTIALLY IMPLEMENTED]
-- A4/A3 landscape page model with a double-line border is implemented.
+- A4/A3 portrait page model with a double-line border is implemented (landscape and continuation sheets are not).
 - Scale conversion from project units to page millimetres is implemented.
 - Fit warnings preserve the selected denominator; PDF export is blocked when the drawing does not fit.
 - Editable owner, locality, LGA, state, surveyor, registration, plan number and date fields are implemented.

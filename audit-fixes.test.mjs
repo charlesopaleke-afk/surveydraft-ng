@@ -1,0 +1,347 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  calculatePolygon, validateCoordinatePoints, azimuthToQuadrantBearing, parseCoordinateCsv
+} from './geometry.mjs';
+import { calculateTraverse, adjustTraverse } from './traverse.mjs';
+import {
+  createSurveyPlanModel, renderSurveyPlanSvg, buildSurveyPlanPdf, encodePdfText, describePdfTextLoss
+} from './survey-plan.mjs';
+import { createProjectRecord, parseProjectBackup, serializeProjectBackup } from './project-store.mjs';
+import { planCloudSync, getCloudBaseline, setCloudBaseline, clearCloudBaseline } from './cloud-sync.mjs';
+
+const square = (side = 100) => [
+  { id: 'A', easting: 0, northing: 0 },
+  { id: 'B', easting: side, northing: 0 },
+  { id: 'C', easting: side, northing: side },
+  { id: 'D', easting: 0, northing: side }
+];
+const rectangle = (width, height) => [
+  { id: 'A', easting: 0, northing: 0 },
+  { id: 'B', easting: width, northing: 0 },
+  { id: 'C', easting: width, northing: height },
+  { id: 'D', easting: 0, northing: height }
+];
+function memoryStorage() {
+  const data = new Map();
+  return { getItem: key => (data.has(key) ? data.get(key) : null), setItem: (key, value) => data.set(key, String(value)) };
+}
+
+// ---- Computation -----------------------------------------------------------
+
+test('a closing row that repeats the first beacon ID is accepted and not double counted', () => {
+  const result = calculatePolygon([...square(), { id: 'A', easting: 0, northing: 0 }]);
+  assert.equal(result.area, 10000);
+  assert.equal(result.points.length, 4);
+});
+
+test('genuine duplicate identifiers are still rejected', () => {
+  const points = [...square(), { id: 'B', easting: 50, northing: 150 }];
+  assert.match(validateCoordinatePoints(points).errors.join(' '), /Duplicate point identifier: B/);
+  // Same ID as the first point but different coordinates is not a closing row.
+  const notClosing = [...square(), { id: 'A', easting: 50, northing: 150 }];
+  assert.match(validateCoordinatePoints(notClosing).errors.join(' '), /Duplicate point identifier: A/);
+});
+
+test('quadrant bearings never print 90 or 0 degrees with a quadrant letter', () => {
+  assert.equal(azimuthToQuadrantBearing(89.99999999), 'E');
+  assert.equal(azimuthToQuadrantBearing(359.99999999), 'N');
+  assert.equal(azimuthToQuadrantBearing(179.999999999), 'S');
+  assert.equal(azimuthToQuadrantBearing(270.0000000001), 'W');
+  // Ordinary bearings keep full degrees-minutes-seconds notation.
+  assert.equal(azimuthToQuadrantBearing(45.5), 'N 45° 30′ 00.0″ E');
+  assert.equal(azimuthToQuadrantBearing(100.25), 'S 79° 45′ 00.0″ E');
+  assert.equal(azimuthToQuadrantBearing(200.25), 'S 20° 15′ 00.0″ W');
+  assert.equal(azimuthToQuadrantBearing(300.75), 'N 59° 15′ 00.0″ W');
+});
+
+test('a perfectly closed long traverse is recognised as closed', () => {
+  for (const side of [100, 1000, 10000, 50000]) {
+    const sides = Array.from({ length: 7 }, (_, i) => ({ distance: side, azimuthDegrees: 360 / 7 * i + 360 / 14 }));
+    const result = calculateTraverse(sides);
+    assert.equal(result.isClosedWithinTolerance, true, 'side ' + side);
+    assert.equal(result.relativePrecision, null);
+  }
+});
+
+test('a genuinely open traverse is still reported open with a sensible precision', () => {
+  const sides = [
+    { distance: 100, azimuthDegrees: 0 }, { distance: 100, azimuthDegrees: 90.01 },
+    { distance: 100, azimuthDegrees: 180 }, { distance: 100.02, azimuthDegrees: 270 }
+  ];
+  const result = calculateTraverse(sides);
+  assert.equal(result.isClosedWithinTolerance, false);
+  assert.ok(result.relativePrecision > 1000 && result.relativePrecision < 100000);
+});
+
+test('Bowditch and Transit match an independent hand calculation of the rules', () => {
+  const sides = [
+    { distance: 120.5, azimuthDegrees: 12 }, { distance: 80.25, azimuthDegrees: 101.5 },
+    { distance: 140.1, azimuthDegrees: 190 }, { distance: 70.4, azimuthDegrees: 287.25 }
+  ];
+  const rad = degrees => degrees * Math.PI / 180;
+  const lat = sides.map(s => s.distance * Math.cos(rad(s.azimuthDegrees)));
+  const dep = sides.map(s => s.distance * Math.sin(rad(s.azimuthDegrees)));
+  const sumLat = lat.reduce((a, b) => a + b, 0);
+  const sumDep = dep.reduce((a, b) => a + b, 0);
+  const perimeter = sides.reduce((a, s) => a + s.distance, 0);
+  const absLat = lat.reduce((a, b) => a + Math.abs(b), 0);
+  const absDep = dep.reduce((a, b) => a + Math.abs(b), 0);
+  const start = { easting: 500000, northing: 700000 };
+
+  const bowditch = adjustTraverse(sides, 'bowditch', start);
+  let e = start.easting, n = start.northing;
+  sides.forEach((s, i) => { n += lat[i] - sumLat * s.distance / perimeter; e += dep[i] - sumDep * s.distance / perimeter; });
+  assert.ok(Math.abs(bowditch.adjustedEnd.easting - e) < 1e-9 && Math.abs(bowditch.adjustedEnd.northing - n) < 1e-9);
+  assert.ok(bowditch.residual < 1e-9);
+
+  const transit = adjustTraverse(sides, 'transit', start);
+  e = start.easting; n = start.northing;
+  sides.forEach((s, i) => { n += lat[i] - sumLat * Math.abs(lat[i]) / absLat; e += dep[i] - sumDep * Math.abs(dep[i]) / absDep; });
+  assert.ok(Math.abs(transit.adjustedEnd.easting - e) < 1e-9 && Math.abs(transit.adjustedEnd.northing - n) < 1e-9);
+  assert.ok(transit.residual < 1e-9);
+});
+
+test('CSV import reports how many rows were skipped so the caller can ask first', () => {
+  const clean = parseCoordinateCsv('id,easting,northing\nA,0,0\nB,10,0\nC,10,10\nD,0,10');
+  assert.equal(clean.skippedRowCount, 0);
+  const dirty = parseCoordinateCsv('id,easting,northing\nA,0,0\nB,10,0\nC,ten,10\nD,0,10\nE,5,15');
+  assert.equal(dirty.points.length, 4);
+  assert.equal(dirty.skippedRowCount, 1);
+  const tooFew = parseCoordinateCsv('id,easting,northing\nA,0,0\nB,x,0');
+  assert.equal(tooFew.skippedRowCount, 1);
+  assert.ok(tooFew.errors.some(message => /At least three/.test(message)));
+});
+
+// ---- Physical scale (independent benchmark) ---------------------------------
+
+test('plotted lengths equal ground length x 1000 / scale in millimetres, in metres and feet', () => {
+  const metric = createSurveyPlanModel({ points: square(100), scale: 1000, includeCoordinateSchedule: false });
+  const ring = metric.commands.find(c => c.type === 'polyline' && c.lineWidth === 0.55).points;
+  for (let i = 0; i < 4; i += 1) {
+    assert.ok(Math.abs(Math.hypot(ring[i].x - ring[i + 1].x, ring[i].y - ring[i + 1].y) - 100) < 1e-9);
+  }
+  const feet = createSurveyPlanModel({ points: square(328.0839895), unit: 'ft', scale: 2000, includeCoordinateSchedule: false });
+  const feetRing = feet.commands.find(c => c.type === 'polyline' && c.lineWidth === 0.55).points;
+  // 328.0839895 ft x 0.3048 = 100.0000 m -> 50 mm at 1:2000.
+  assert.ok(Math.abs(Math.hypot(feetRing[0].x - feetRing[1].x, feetRing[0].y - feetRing[1].y) - 50) < 1e-6);
+});
+
+test('the PDF page boxes are exactly A4 and A3 portrait in points', () => {
+  const text = pdf => new TextDecoder('latin1').decode(pdf);
+  const a4 = text(buildSurveyPlanPdf(createSurveyPlanModel({ points: square(), scale: 1000, includeCoordinateSchedule: false })));
+  assert.match(a4, /MediaBox \[0 0 595\.2756 841\.8898\]/);
+  const a3 = text(buildSurveyPlanPdf(createSurveyPlanModel({ points: square(), scale: 1000, pageSize: 'A3', includeCoordinateSchedule: false })));
+  assert.match(a3, /MediaBox \[0 0 841\.8898 1190\.5512\]/);
+});
+
+// ---- PDF text ---------------------------------------------------------------
+
+test('Latin-1 letters are encoded for the PDF instead of being deleted', () => {
+  const encoded = encodePdfText('Adébáyò Ñ 45° 12′ 30.0″ m²');
+  assert.deepEqual(encoded.replaced, []);
+  assert.match(encoded.literal, /^\(Ad\\351b\\341y\\362 \\321 45\\260 12' 30\.0" m\\262\)$/);
+});
+
+test('characters outside the PDF font are reported and replaced, never silently removed', () => {
+  const encoded = encodePdfText('Adébáyọ Ṣóyínká');
+  assert.equal(encoded.printed, 'Adébáyo Sóyínká');
+  assert.deepEqual([...new Set(encoded.replaced)].sort(), ['Ṣ', 'ọ']);
+  assert.equal(encodePdfText('日本').printed, '??');
+  assert.equal(encodePdfText('a(b)\\c').literal, '(a\\(b\\)\\\\c)');
+});
+
+test('describePdfTextLoss lists changed text and ignores text that prints exactly', () => {
+  const model = createSurveyPlanModel({
+    points: square(), scale: 1000, includeCoordinateSchedule: false,
+    details: { propertyOwner: 'Adébáyọ Ṣóyínká', locality: 'Ikeja' }
+  });
+  const losses = describePdfTextLoss(model);
+  assert.ok(losses.some(item => item.original.includes('ADÉBÁYỌ') && item.printed.includes('ADÉBÁYO')));
+  assert.ok(losses.every(item => item.original !== 'PLAN SHOWING PROPERTY'));
+  const clean = createSurveyPlanModel({ points: square(), scale: 1000, includeCoordinateSchedule: false });
+  assert.deepEqual(describePdfTextLoss(clean), []);
+});
+
+// ---- SVG / stored-data safety ----------------------------------------------
+
+const HOSTILE_SHEET_TEXT = {
+  id: 'x" onload="alert(1)',
+  text: '<img src=x onerror=alert(1)>',
+  xMm: '1" onmouseover="alert(document.domain)" data-x="',
+  yMm: 50,
+  rotationDeg: '5" onfocus="alert(1)',
+  fontSizeMm: '3" onclick="alert(1)',
+  fontFamily: 'Arial" onmouseenter="alert(1)',
+  color: 'red" onerror="alert(1)'
+};
+
+// Structural check: every tag and attribute name in the SVG must be one the renderer
+// itself emits. Attribute values are escaped, so they cannot contain a raw quote.
+const ALLOWED_TAGS = new Set(['svg', 'rect', 'line', 'polyline', 'circle', 'text']);
+const ALLOWED_ATTRIBUTES = new Set([
+  'xmlns', 'width', 'height', 'viewBox', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'points',
+  'fill', 'stroke', 'stroke-width', 'stroke-dasharray', 'stroke-linejoin', 'text-anchor', 'font-family',
+  'font-size', 'font-weight', 'font-style', 'transform', 'data-sheet-text-id'
+]);
+function assertOnlyRendererMarkup(svg) {
+  const withoutTextContent = svg.replace(/(<text\b[^>]*>)[^<]*(<\/text>)/g, '$1$2');
+  const tags = withoutTextContent.match(/<\/?[a-zA-Z][^>]*>/g) ?? [];
+  assert.ok(tags.length > 0);
+  for (const tag of tags) {
+    const name = tag.match(/^<\/?([a-zA-Z]+)/)[1];
+    assert.ok(ALLOWED_TAGS.has(name), 'unexpected element: ' + tag);
+    const attributes = tag.replace(/^<\/?[a-zA-Z]+/, '');
+    const stripped = attributes.replace(/\s+([a-zA-Z0-9:-]+)="[^"]*"/g, (match, attribute) => {
+      assert.ok(ALLOWED_ATTRIBUTES.has(attribute), 'unexpected attribute ' + attribute + ' in ' + tag);
+      return '';
+    });
+    assert.match(stripped, /^\s*\/?>$/, 'unparsed markup left in ' + tag);
+  }
+}
+
+test('hostile sheet text cannot add attributes or elements to the plan SVG', () => {
+  const model = createSurveyPlanModel({ points: square(), scale: 1000, includeCoordinateSchedule: false, sheetText: [HOSTILE_SHEET_TEXT] });
+  const svg = renderSurveyPlanSvg(model);
+  assertOnlyRendererMarkup(svg);
+  assert.ok(svg.includes('&lt;img src=x onerror=alert(1)&gt;'), 'text content is escaped, not dropped');
+  assert.equal((svg.match(/data-sheet-text-id=/g) ?? []).length, 1);
+});
+
+test('restoring a hostile backup rebuilds sheet text and layers into safe values', () => {
+  const backup = JSON.stringify({
+    application: 'SurveyDraft NG', backupVersion: 1,
+    project: {
+      name: 'Imported', points: square(), annotations: [],
+      layers: [{ id: 'notes', color: '#12345"onload="x' }],
+      sheetText: [HOSTILE_SHEET_TEXT, { text: '' }, null, 'string']
+    }
+  });
+  const record = parseProjectBackup(backup);
+  assert.equal(record.sheetText.length, 1);
+  assert.equal(typeof record.sheetText[0].xMm, 'number');
+  assert.equal(typeof record.sheetText[0].fontSizeMm, 'number');
+  assert.match(record.sheetText[0].color, /^#[0-9a-f]{6}$/i);
+  assert.equal(record.layers.find(layer => layer.id === 'notes').color, null);
+});
+
+test('hostile layer colours passed straight to the plan model are ignored', () => {
+  const annotations = [{
+    id: 'lbl', kind: 'label', category: 'text-label', label: 'Gate', layerId: 'notes',
+    anchor: { easting: 10, northing: 10 }
+  }];
+  const model = createSurveyPlanModel({
+    points: square(), annotations, scale: 1000, includeCoordinateSchedule: false,
+    layers: [{ id: 'notes', name: 'Text & notes', visible: true, locked: false, color: 'red" onload="alert(1)' }]
+  });
+  const svg = renderSurveyPlanSvg(model);
+  assertOnlyRendererMarkup(svg);
+  assert.doesNotMatch(svg, /alert/);
+});
+
+test('valid sheet text survives a project backup round trip unchanged', () => {
+  const item = { id: 'note-1', text: 'Surveyed by Test', xMm: 60, yMm: 35, rotationDeg: 0, fontSizeMm: 3, fontFamily: 'Arial, sans-serif', align: 'left', color: '#172b36', bold: true, italic: false, locked: false };
+  const restored = parseProjectBackup(serializeProjectBackup({ name: 'Round trip', points: square(), annotations: [], sheetText: [item] }));
+  assert.deepEqual(restored.sheetText, [item]);
+  assert.equal(createProjectRecord({ name: 'x', points: [], annotations: [], sheetText: [item] }).sheetText[0].text, 'Surveyed by Test');
+});
+
+// ---- Fixed sheet elements ---------------------------------------------------
+
+test('parcel lines crossing the north arrow block the plan and the PDF', () => {
+  const tall = createSurveyPlanModel({ points: rectangle(40, 150), scale: 1000, includeCoordinateSchedule: false });
+  assert.equal(tall.fit.reservedAreasClear, false);
+  assert.equal(tall.fit.fits, false);
+  assert.throws(() => buildSurveyPlanPdf(tall), /north arrow/);
+  // Moving the plan down with the placement offset clears the arrow.
+  const moved = createSurveyPlanModel({ points: rectangle(40, 150), scale: 1000, includeCoordinateSchedule: false, placement: { xMm: 30, yMm: -12 } });
+  assert.equal(moved.fit.reservedAreasClear, true);
+});
+
+test('annotations are also kept clear of the north arrow', () => {
+  const annotations = [{
+    id: 'road', kind: 'line', category: 'road', label: 'Road', lineStyle: 'solid', layerId: 'roads',
+    start: { easting: 50, northing: -20 }, end: { easting: 50, northing: 130 }
+  }];
+  const model = createSurveyPlanModel({ points: square(100), annotations, scale: 1000, includeCoordinateSchedule: false });
+  assert.equal(model.fit.reservedAreasClear, false);
+});
+
+test('an ordinary parcel still fits and exports', () => {
+  const model = createSurveyPlanModel({ points: square(100), scale: 1000, includeCoordinateSchedule: false });
+  assert.equal(model.fit.reservedAreasClear, true);
+  assert.equal(model.fit.fits, true);
+  assert.ok(buildSurveyPlanPdf(model).byteLength > 1000);
+});
+
+test('the corner scale text no longer sits inside the coordinate schedule', () => {
+  const ring = Array.from({ length: 30 }, (_, i) => ({
+    id: 'P' + (i + 1),
+    easting: 500000 + 60 * Math.cos(2 * Math.PI * i / 30),
+    northing: 700000 + 60 * Math.sin(2 * Math.PI * i / 30)
+  }));
+  const model = createSurveyPlanModel({ points: ring, scale: 1000, pageSize: 'A3' });
+  const scaleText = model.commands.find(c => c.type === 'text' && /^SCALE 1:/.test(c.text) && c.size === 6);
+  const scheduleTop = model.frame.y + 4 + model.schedule.heightMm;
+  assert.ok(scaleText.y > scheduleTop, 'scale text must be above the schedule');
+});
+
+// ---- Cloud sync -------------------------------------------------------------
+
+const remoteCopy = updatedAt => ({ updatedAt, project: { updatedAt: '2026-01-01T00:00:00.000Z' } });
+
+test('sync uploads a project that is not in the cloud yet', () => {
+  assert.deepEqual(planCloudSync({ localRecord: {}, remote: null, baseline: null, sameContent: false }), { action: 'upload' });
+});
+
+test('sync never overwrites a cloud copy that changed after this device last synced it', () => {
+  // The old client fetched the cloud timestamp right before writing, which made the
+  // server check pass even when another device had saved newer work in between.
+  const plan = planCloudSync({
+    localRecord: { updatedAt: '2026-12-01T12:00:00.000Z' },
+    remote: remoteCopy('2026-12-01T11:00:00.000Z'),
+    baseline: '2026-12-01T09:00:00.000Z',
+    sameContent: false
+  });
+  assert.equal(plan.action, 'conflict');
+  assert.equal(plan.reason, 'remote-changed');
+});
+
+test('sync updates only when the cloud copy is still the one this device last synced', () => {
+  const plan = planCloudSync({
+    localRecord: { updatedAt: '2026-12-01T12:00:00.000Z' },
+    remote: remoteCopy('2026-12-01T09:00:00.000Z'),
+    baseline: '2026-12-01T09:00:00.000Z',
+    sameContent: false
+  });
+  assert.deepEqual(plan, { action: 'update', expectedUpdatedAt: '2026-12-01T09:00:00.000Z' });
+});
+
+test('identical content is current and refreshes the baseline', () => {
+  const plan = planCloudSync({ localRecord: {}, remote: remoteCopy('2026-12-01T10:00:00.000Z'), baseline: null, sameContent: true });
+  assert.deepEqual(plan, { action: 'current', baseline: '2026-12-01T10:00:00.000Z' });
+});
+
+test('without a baseline sync falls back to timestamps and refuses unclear or older local copies', () => {
+  const remote = { updatedAt: '2026-12-01T10:00:00.000Z', project: { updatedAt: '2026-12-01T10:00:00.000Z' } };
+  assert.equal(planCloudSync({ localRecord: { updatedAt: '2026-12-01T09:00:00.000Z' }, remote, baseline: null, sameContent: false }).action, 'conflict');
+  assert.equal(planCloudSync({ localRecord: { updatedAt: 'not a date' }, remote, baseline: null, sameContent: false }).action, 'conflict');
+  assert.equal(planCloudSync({ localRecord: { updatedAt: '2026-12-01T11:00:00.000Z' }, remote, baseline: null, sameContent: false }).action, 'update');
+});
+
+test('sync baselines are stored per project and tolerate broken storage', () => {
+  const storage = memoryStorage();
+  assert.equal(getCloudBaseline('p1', storage), null);
+  setCloudBaseline('p1', '2026-12-01T10:00:00.000Z', storage);
+  setCloudBaseline('p2', '2026-12-02T10:00:00.000Z', storage);
+  assert.equal(getCloudBaseline('p1', storage), '2026-12-01T10:00:00.000Z');
+  assert.equal(getCloudBaseline('p2', storage), '2026-12-02T10:00:00.000Z');
+  clearCloudBaseline('p1', storage);
+  assert.equal(getCloudBaseline('p1', storage), null);
+  assert.equal(getCloudBaseline('p2', storage), '2026-12-02T10:00:00.000Z');
+  storage.setItem('surveydraft-ng-cloud-baselines-v1', '{not json');
+  assert.equal(getCloudBaseline('p2', storage), null);
+  const broken = { getItem() { throw new Error('denied'); }, setItem() { throw new Error('denied'); } };
+  assert.equal(getCloudBaseline('p1', broken), null);
+  assert.doesNotThrow(() => setCloudBaseline('p1', '2026-12-01T10:00:00.000Z', broken));
+});

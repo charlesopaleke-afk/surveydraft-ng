@@ -10,7 +10,7 @@
     "dev": "vite --host 0.0.0.0",
     "build": "npm run test && vite build",
     "preview": "vite preview --host 0.0.0.0",
-    "test": "node --test computation.test.mjs app-contract.test.mjs worker-auth.test.mjs sheet-text.test.mjs",
+    "test": "node --test computation.test.mjs audit-fixes.test.mjs app-contract.test.mjs worker-auth.test.mjs sheet-text.test.mjs",
     "verify": "npm run build"
   },
   "dependencies": {
