@@ -1,4 +1,5 @@
 import { calculatePolygon } from './geometry.mjs';
+import { createSheetText } from './sheet-text.mjs';
 import { getDrawingCoordinates, validateDrawingObjects, drawingLineAppearance, getVisibleDrawingObjects, DEFAULT_DRAWING_LAYERS, normalizeDrawingLayers, getAnnotationLayerId } from './drawing.mjs';
 
 export const SURVEY_PAGE_SIZES_MM = Object.freeze({
@@ -58,6 +59,44 @@ function escapeXml(value) {
   return String(value).replace(/[&<>"']/g, character => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;'
   })[character]);
+}
+
+// Every value written into SVG markup goes through one of these two helpers so
+// project data (restored backups, cloud projects) can never add attributes or elements.
+function svgNumber(value) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? String(parsed) : '0';
+}
+
+function svgAttribute(value) {
+  return escapeXml(value ?? '');
+}
+
+function segmentIntersectsBox(start, end, box) {
+  // Liang-Barsky clipping test; also true when a segment lies wholly inside the box.
+  let t0 = 0;
+  let t1 = 1;
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const checks = [
+    [-dx, start.x - box.left], [dx, box.right - start.x],
+    [-dy, start.y - box.bottom], [dy, box.top - start.y]
+  ];
+  for (const [p, q] of checks) {
+    if (p === 0) {
+      if (q < 0) return false;
+    } else {
+      const r = q / p;
+      if (p < 0) {
+        if (r > t1) return false;
+        if (r > t0) t0 = r;
+      } else {
+        if (r < t0) return false;
+        if (r < t1) t1 = r;
+      }
+    }
+  }
+  return true;
 }
 
 function normalizeDetails(details = {}) {
@@ -137,6 +176,11 @@ export function createSurveyPlanModel({
 } = {}) {
   if (!Array.isArray(points)) throw new TypeError('Survey plan needs a coordinate point array.');
   if (!SURVEY_PAGE_SIZES_MM[pageSize]) throw new TypeError('Choose A4 or A3 paper size.');
+  // Never trust layer or sheet-text objects that came from storage or the cloud.
+  layers = normalizeDrawingLayers(layers);
+  const safeSheetText = (Array.isArray(sheetText) ? sheetText : []).flatMap(item => {
+    try { return [createSheetText(item)]; } catch { return []; }
+  });
   const denominator = Number(scale);
   if (!Number.isFinite(denominator) || denominator <= 0) throw new TypeError('Scale denominator must be a positive number.');
   const result = calculatePolygon(points, { unit });
@@ -216,12 +260,17 @@ export function createSurveyPlanModel({
 
   commands.push({ type: 'rect', x: frame.x, y: frame.y, width: frame.width, height: frame.height, stroke: template.borderColor, lineWidth: template.frameBorderWidth });
 
+  // Fixed sheet furniture that drawing content must not cover.
+  const northX = page.width / 2;
+  const northY = page.height - 66;
+  const reservedBoxes = [{ id: 'north-arrow', left: northX - 5, right: northX + 5, bottom: northY - 6.8, top: northY + 12 }];
+
   // Coordinate-to-paper conversion is fixed by the selected scale. It is never auto-fitted.
   const parcelPagePoints = result.points.map(projectToPage);
   commands.push({ type: 'polyline', points: [...parcelPagePoints, parcelPagePoints[0]], stroke: COLORS.blue, lineWidth: 0.55, fill: null });
   const labelFrame = { x: frame.x + 2, y: mapBottom + 1, width: frame.width - 4, height: Math.max(1, mapTop - mapBottom - 2) };
   const parcelSegments = parcelPagePoints.map((point, index) => ({ start: point, end: parcelPagePoints[(index + 1) % parcelPagePoints.length] }));
-  const occupiedLabelBoxes = [];
+  const occupiedLabelBoxes = reservedBoxes.map(({ left, right, bottom, top }) => ({ left, right, bottom, top }));
   let unresolvedLabelCount = 0;
   const labelCandidates = (x, y, radius) => [
     { x, y: y + radius, align: 'center' }, { x: x + radius, y, align: 'left' },
@@ -249,6 +298,24 @@ export function createSurveyPlanModel({
 
   fit.labelsFit = unresolvedLabelCount === 0;
   fit.fits = fit.fits && fit.labelsFit;
+
+  // Parcel lines, contextual linework and label anchors must clear the north arrow.
+  const drawingSegments = [...parcelSegments];
+  validAnnotations.forEach(annotation => {
+    if (annotation.kind === 'line') {
+      drawingSegments.push({ start: projectToPage(annotation.start), end: projectToPage(annotation.end) });
+    } else if (annotation.kind === 'polyline') {
+      const pagePoints = annotation.vertices.map(projectToPage);
+      pagePoints.slice(1).forEach((point, index) => drawingSegments.push({ start: pagePoints[index], end: point }));
+    } else if (annotation.kind === 'label') {
+      const anchor = projectToPage(annotation.anchor);
+      drawingSegments.push({ start: anchor, end: anchor });
+    }
+  });
+  fit.reservedAreasClear = !drawingSegments.some(segment =>
+    reservedBoxes.some(box => segmentIntersectsBox(segment.start, segment.end, box))
+  );
+  fit.fits = fit.fits && fit.reservedAreasClear;
 
   if (scheduleGroupCount && scheduleFits) {
     const scheduleWidth = frame.width - 16;
@@ -301,9 +368,7 @@ export function createSurveyPlanModel({
     }
   });
 
-  // Grid-north indicator.
-  const northX = page.width / 2;
-  const northY = page.height - 66;
+  // Grid-north indicator (its zone is reserved above).
   addText(commands, northX, northY + 10, 'N', 7, { bold: true, align: 'center', color: COLORS.blue });
   commands.push({ type: 'line', x1: northX, y1: northY - 3, x2: northX, y2: northY + 7, stroke: COLORS.blue, lineWidth: 0.65 });
   commands.push({ type: 'line', x1: northX, y1: northY + 7, x2: northX - 1.8, y2: northY + 3, stroke: COLORS.blue, lineWidth: 0.65 });
@@ -320,7 +385,7 @@ export function createSurveyPlanModel({
   addText(commands, barX, barY + 4.5, '0', 4.8);
   addText(commands, barX + barLength, barY + 4.5, fmt(barGroundMetres, barGroundMetres < 10 ? 1 : 0) + ' m', 4.8, { align: 'right' });
   addText(commands, barX, barY + 10.5, 'GRAPHICAL SCALE', 4.5, { color: COLORS.muted });
-  addText(commands, frame.x + frame.width - 8, frame.y + 8, 'SCALE 1:' + denominator, 6, { bold: true, align: 'right' });
+  addText(commands, barX + 38, barY + 4.5, 'SCALE 1:' + denominator, 6, { bold: true });
 
   const block = { x: 8, y: 8, width: page.width - 16, height: template.titleBlockHeight };
   const splitY = block.y + block.height * 0.55;
@@ -344,8 +409,7 @@ export function createSurveyPlanModel({
   if (String(scaleFactorNote || '').trim()) addText(commands, page.width / 2, block.y + block.height + 2, 'SCALE FACTOR / VECTOR NOTE: ' + scaleFactorNote, 4, { align: 'center', color: COLORS.muted });
   addText(commands, page.width / 2, block.y + block.height + 5.5, 'DRAFT - NOT FOR LODGEMENT OR CERTIFICATION', 4.2, { bold: true, align: 'center', color: template.borderColor });
 
-  for (const item of (Array.isArray(sheetText) ? sheetText : [])) {
-    if (!String(item?.text ?? '').trim()) continue;
+  for (const item of safeSheetText) {
     commands.push({ type: 'sheetText', ...item });
   }
 
@@ -389,50 +453,108 @@ export function createSurveyPlanModel({
 
 export function renderSurveyPlanSvg(model) {
   const { page, commands } = model;
+  const dashAttribute = dash => dash === 'dotted' ? ' stroke-dasharray="0.6 1.4"' : dash === 'dashed' ? ' stroke-dasharray="3 2"' : '';
   const nodes = commands.map(command => {
     if (command.type === 'rect') {
-      const y = page.height - command.y - command.height;
-      return '<rect x="' + command.x + '" y="' + y + '" width="' + command.width + '" height="' + command.height + '" fill="' + (command.fill ?? 'none') + '" stroke="' + (command.stroke ?? 'none') + '" stroke-width="' + (command.lineWidth ?? 0.2) + '"/>';
+      const y = page.height - Number(command.y) - Number(command.height);
+      return '<rect x="' + svgNumber(command.x) + '" y="' + svgNumber(y) + '" width="' + svgNumber(command.width) + '" height="' + svgNumber(command.height) + '" fill="' + svgAttribute(command.fill ?? 'none') + '" stroke="' + svgAttribute(command.stroke ?? 'none') + '" stroke-width="' + svgNumber(command.lineWidth ?? 0.2) + '"/>';
     }
     if (command.type === 'line') {
-      const dash = command.dash === 'dotted' ? ' stroke-dasharray="0.6 1.4"' : command.dash === 'dashed' ? ' stroke-dasharray="3 2"' : '';
-      return '<line x1="' + command.x1 + '" y1="' + (page.height - command.y1) + '" x2="' + command.x2 + '" y2="' + (page.height - command.y2) + '" stroke="' + command.stroke + '" stroke-width="' + command.lineWidth + '"' + dash + '/>';
+      return '<line x1="' + svgNumber(command.x1) + '" y1="' + svgNumber(page.height - Number(command.y1)) + '" x2="' + svgNumber(command.x2) + '" y2="' + svgNumber(page.height - Number(command.y2)) + '" stroke="' + svgAttribute(command.stroke) + '" stroke-width="' + svgNumber(command.lineWidth) + '"' + dashAttribute(command.dash) + '/>';
     }
     if (command.type === 'polyline') {
-      const pts = command.points.map(point => point.x + ',' + (page.height - point.y)).join(' ');
-      const dash = command.dash === 'dotted' ? ' stroke-dasharray="0.6 1.4"' : command.dash === 'dashed' ? ' stroke-dasharray="3 2"' : '';
-      return '<polyline points="' + pts + '" fill="none" stroke="' + command.stroke + '" stroke-width="' + command.lineWidth + '" stroke-linejoin="round"' + dash + '/>';
+      const pts = command.points.map(point => svgNumber(point.x) + ',' + svgNumber(page.height - Number(point.y))).join(' ');
+      return '<polyline points="' + pts + '" fill="none" stroke="' + svgAttribute(command.stroke) + '" stroke-width="' + svgNumber(command.lineWidth) + '" stroke-linejoin="round"' + dashAttribute(command.dash) + '/>';
     }
     if (command.type === 'circle') {
-      return '<circle cx="' + command.x + '" cy="' + (page.height - command.y) + '" r="' + command.radius + '" fill="' + (command.fill ?? 'none') + '" stroke="' + (command.stroke ?? 'none') + '" stroke-width="' + (command.lineWidth ?? 0.2) + '"/>';
+      return '<circle cx="' + svgNumber(command.x) + '" cy="' + svgNumber(page.height - Number(command.y)) + '" r="' + svgNumber(command.radius) + '" fill="' + svgAttribute(command.fill ?? 'none') + '" stroke="' + svgAttribute(command.stroke ?? 'none') + '" stroke-width="' + svgNumber(command.lineWidth ?? 0.2) + '"/>';
     }
     if (command.type === 'sheetText') {
       const anchor = command.align === 'center' ? 'middle' : command.align === 'right' ? 'end' : 'start';
-      const y = page.height - command.yMm;
-      const transform = 'rotate(' + (-Number(command.rotationDeg || 0)) + ' ' + command.xMm + ' ' + y + ')';
-      return '<text data-sheet-text-id="' + escapeXml(command.id) + '" x="' + command.xMm + '" y="' + y + '" text-anchor="' + anchor + '" font-family="' + escapeXml(command.fontFamily || 'Arial, sans-serif') + '" font-size="' + Number(command.fontSizeMm || 3) + '" font-weight="' + (command.bold ? '700' : '400') + '" font-style="' + (command.italic ? 'italic' : 'normal') + '" fill="' + escapeXml(command.color || COLORS.ink) + '" transform="' + transform + '">' + escapeXml(command.text) + '</text>';
+      const x = svgNumber(command.xMm);
+      const y = svgNumber(page.height - Number(command.yMm));
+      const transform = 'rotate(' + svgNumber(-Number(command.rotationDeg || 0)) + ' ' + x + ' ' + y + ')';
+      return '<text data-sheet-text-id="' + svgAttribute(command.id) + '" x="' + x + '" y="' + y + '" text-anchor="' + anchor + '" font-family="' + svgAttribute(command.fontFamily || 'Arial, sans-serif') + '" font-size="' + svgNumber(command.fontSizeMm || 3) + '" font-weight="' + (command.bold ? '700' : '400') + '" font-style="' + (command.italic ? 'italic' : 'normal') + '" fill="' + svgAttribute(command.color || COLORS.ink) + '" transform="' + transform + '">' + escapeXml(command.text) + '</text>';
     }
     if (command.type === 'text') {
       const anchor = command.align === 'center' ? 'middle' : command.align === 'right' ? 'end' : 'start';
-      const y = page.height - command.y;
-      const sizeMm = command.size * 25.4 / 72;
-      return '<text x="' + command.x + '" y="' + y + '" text-anchor="' + anchor + '" font-family="Arial, sans-serif" font-size="' + sizeMm + '" font-weight="' + (command.bold ? '700' : '400') + '" fill="' + command.color + '">' + escapeXml(command.text) + '</text>';
+      const sizeMm = Number(command.size) * 25.4 / 72;
+      return '<text x="' + svgNumber(command.x) + '" y="' + svgNumber(page.height - Number(command.y)) + '" text-anchor="' + anchor + '" font-family="Arial, sans-serif" font-size="' + svgNumber(sizeMm) + '" font-weight="' + (command.bold ? '700' : '400') + '" fill="' + svgAttribute(command.color) + '">' + escapeXml(command.text) + '</text>';
     }
     return '';
   }).join('');
-  return '<svg xmlns="http://www.w3.org/2000/svg" width="' + page.width + 'mm" height="' + page.height + 'mm" viewBox="0 0 ' + page.width + ' ' + page.height + '">' + nodes + '</svg>';
+  return '<svg xmlns="http://www.w3.org/2000/svg" width="' + svgNumber(page.width) + 'mm" height="' + svgNumber(page.height) + 'mm" viewBox="0 0 ' + svgNumber(page.width) + ' ' + svgNumber(page.height) + '">' + nodes + '</svg>';
 }
 
-function pdfSafeText(value) {
-  return String(value)
-    .replace(/[–—]/g, '-').replace(/°/g, ' deg').replace(/²/g, '2')
-    .replace(/[’‘]/g, "'").replace(/[“”]/g, '"').replace(/×/g, 'x')
-    .replace(/[\r\n\t]/g, ' ')
-    .replace(/[^\x20-\x7E]/g, '');
+// The PDF uses the standard Helvetica fonts with WinAnsi encoding. That covers
+// ASCII, Latin-1 (e.g. é, ñ, °, ²) and the Windows-1252 punctuation block, but not
+// letters such as the Yoruba under-dot vowels. Characters outside it are never
+// dropped silently: they are replaced by their base letter (or "?") and reported
+// through describePdfTextLoss() so the person can decide before exporting.
+const WIN_ANSI_EXTRA = new Map([
+  ['€', 0x80], ['‚', 0x82], ['ƒ', 0x83], ['„', 0x84], ['…', 0x85], ['†', 0x86], ['‡', 0x87],
+  ['ˆ', 0x88], ['‰', 0x89], ['Š', 0x8a], ['‹', 0x8b], ['Œ', 0x8c], ['Ž', 0x8e], ['‘', 0x91],
+  ['’', 0x92], ['“', 0x93], ['”', 0x94], ['•', 0x95], ['–', 0x96], ['—', 0x97], ['˜', 0x98],
+  ['™', 0x99], ['š', 0x9a], ['›', 0x9b], ['œ', 0x9c], ['ž', 0x9e], ['Ÿ', 0x9f]
+]);
+
+export function encodePdfText(value) {
+  const input = String(value ?? '').replace(/[\r\n\t]/g, ' ').normalize('NFC');
+  let literal = '';
+  let printed = '';
+  let length = 0;
+  const replaced = [];
+  const emit = byte => {
+    length += 1;
+    if (byte === 0x5c || byte === 0x28 || byte === 0x29) literal += '\\' + String.fromCharCode(byte);
+    else if (byte >= 0x20 && byte <= 0x7e) literal += String.fromCharCode(byte);
+    else literal += '\\' + byte.toString(8).padStart(3, '0');
+  };
+  for (const character of input) {
+    const code = character.codePointAt(0);
+    let byte = null;
+    let shown = character;
+    if (character === '′') { byte = 0x27; shown = "'"; }
+    else if (character === '″') { byte = 0x22; shown = '"'; }
+    else if (code >= 0x20 && code <= 0x7e) byte = code;
+    else if (code >= 0xa0 && code <= 0xff) byte = code;
+    else if (WIN_ANSI_EXTRA.has(character)) byte = WIN_ANSI_EXTRA.get(character);
+
+    if (byte !== null) {
+      emit(byte);
+      printed += shown;
+      continue;
+    }
+    if (code >= 0x300 && code <= 0x36f) {
+      replaced.push(character);
+      continue;
+    }
+    const base = character.normalize('NFD').replace(/[̀-ͯ]/g, '');
+    replaced.push(character);
+    if (base && base !== character && /^[\x20-\x7e]+$/.test(base)) {
+      for (const letter of base) emit(letter.charCodeAt(0));
+      printed += base;
+    } else {
+      emit(0x3f);
+      printed += '?';
+    }
+  }
+  return { literal: '(' + literal + ')', length, printed, replaced };
 }
 
-function pdfString(value) {
-  return '(' + pdfSafeText(value).replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)') + ')';
+export function describePdfTextLoss(model) {
+  const losses = [];
+  const seen = new Set();
+  for (const command of model?.commands ?? []) {
+    if (command.type !== 'text' && command.type !== 'sheetText') continue;
+    const encoded = encodePdfText(command.text);
+    if (!encoded.replaced.length) continue;
+    const original = String(command.text);
+    if (seen.has(original)) continue;
+    seen.add(original);
+    losses.push({ original, printed: encoded.printed, characters: [...new Set(encoded.replaced)] });
+  }
+  return losses;
 }
 
 function pdfColor(hex, stroke = false) {
@@ -446,6 +568,7 @@ function pdfNumber(value) {
 }
 
 export function buildSurveyPlanPdf(model) {
+  if (model?.fit?.reservedAreasClear === false) throw new Error('Drawing content overlaps the north arrow. Move the plan with the placement offsets, choose a different scale, or use a larger sheet before exporting.');
   if (!model?.fit?.fits) throw new Error('The selected parcel and annotations do not fit this sheet at the chosen scale. Select a larger sheet or a smaller plotted scale.');
   if ((model.annotationLayout?.unresolvedLabels ?? 0) > 0) throw new Error('Some parcel labels could not be placed without collisions. Choose A3, use a smaller plotted scale, or adjust the parcel placement before exporting.');
   const mmToPt = 72 / 25.4;
@@ -492,8 +615,9 @@ export function buildSurveyPlanPdf(model) {
     } else if (item.type === 'sheetText') {
       const font = item.bold ? (item.italic ? 'F4' : 'F2') : (item.italic ? 'F3' : 'F1');
       const size = Number(item.fontSizeMm || 3) * mmToPt;
-      const safe = pdfString(item.text);
-      const width = pdfSafeText(item.text).length * size * 0.5;
+      const encoded = encodePdfText(item.text);
+      const safe = encoded.literal;
+      const width = encoded.length * size * 0.5;
       const x = item.align === 'center' ? Number(item.xMm) * mmToPt - width / 2 : item.align === 'right' ? Number(item.xMm) * mmToPt - width : Number(item.xMm) * mmToPt;
       const y = (model.page.height - Number(item.yMm)) * mmToPt;
       const angle = Number(item.rotationDeg || 0) * Math.PI / 180;
@@ -503,8 +627,9 @@ export function buildSurveyPlanPdf(model) {
     } else if (item.type === 'text') {
       const font = item.bold ? 'F2' : 'F1';
       const size = item.size;
-      const safe = pdfString(item.text);
-      const approximateWidth = pdfSafeText(item.text).length * size * 0.5;
+      const encoded = encodePdfText(item.text);
+      const safe = encoded.literal;
+      const approximateWidth = encoded.length * size * 0.5;
       const x = item.align === 'center' ? item.x * mmToPt - approximateWidth / 2
         : item.align === 'right' ? item.x * mmToPt - approximateWidth : item.x * mmToPt;
       commands.push('BT', '/' + font + ' ' + pdfNumber(size) + ' Tf', pdfColor(item.color));

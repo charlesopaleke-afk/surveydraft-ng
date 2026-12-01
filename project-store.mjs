@@ -1,4 +1,5 @@
 import { normalizeDrawingLayers } from './drawing.mjs';
+import { createSheetText } from './sheet-text.mjs';
 
 const DATABASE_NAME = 'surveydraft-ng-local';
 const DATABASE_VERSION = 1;
@@ -24,7 +25,13 @@ export function createProjectRecord(input = {}) {
     id: String(input.id ?? createId()),
     name,
     status: ['draft', 'in-progress', 'completed'].includes(input.status) ? input.status : 'in-progress',
-    sheetText: Array.isArray(input.sheetText) ? input.sheetText.map(item => structuredClone(item)) : [],
+    // Sheet text can arrive from a backup file or the cloud, so every item is
+    // rebuilt through the validating constructor; malformed items are dropped.
+    sheetText: Array.isArray(input.sheetText)
+      ? input.sheetText.flatMap(item => {
+        try { return [createSheetText(item)]; } catch { return []; }
+      })
+      : [],
     unit: input.unit === 'ft' ? 'ft' : 'm',
     crs: String(input.crs ?? 'Unknown — not confirmed'),
     crsConfirmed: input.crsConfirmed === true,
