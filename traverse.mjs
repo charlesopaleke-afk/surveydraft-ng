@@ -41,7 +41,12 @@ export function calculateTraverse(sides) {
   const sumDeparture = computedSides.reduce((sum, side) => sum + side.departure, 0);
   const perimeter = computedSides.reduce((sum, side) => sum + side.distance, 0);
   const linearMisclosure = Math.hypot(sumLatitude, sumDeparture);
-  const relativePrecision = linearMisclosure <= ANGLE_TOLERANCE
+  // Floating-point noise in sin/cos sums grows with side length, so a fixed
+  // absolute tolerance wrongly reports a perfectly closed 1 km+ traverse as open.
+  // This is a numerical-noise threshold only, not a survey accuracy standard.
+  const closureNoiseThreshold = Math.max(ANGLE_TOLERANCE, perimeter * 1e-12);
+  const isClosedWithinTolerance = linearMisclosure <= closureNoiseThreshold;
+  const relativePrecision = isClosedWithinTolerance
     ? null
     : perimeter / linearMisclosure;
 
@@ -52,7 +57,7 @@ export function calculateTraverse(sides) {
     perimeter,
     linearMisclosure,
     relativePrecision,
-    isClosedWithinTolerance: linearMisclosure <= ANGLE_TOLERANCE
+    isClosedWithinTolerance
   };
 }
 

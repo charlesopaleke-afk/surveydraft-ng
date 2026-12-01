@@ -38,6 +38,22 @@ export function validateCoordinatePoints(points, tolerance = 1e-9) {
     errors.push('At least three coordinate rows are required.');
   }
 
+  // A closing row that repeats the first beacon (same ID, same coordinates) is
+  // a normal way to write a closed ring; it is dropped by normalizePolygonPoints,
+  // so it must not be reported as a duplicate identifier.
+  const lastIndex = points.length - 1;
+  const closingRowIndex = (() => {
+    if (points.length < 2) return -1;
+    const first = points[0];
+    const last = points[lastIndex];
+    if (!first?.id || !last?.id || String(first.id) !== String(last.id)) return -1;
+    const same = value => Number(value);
+    return Math.abs(same(first.easting) - same(last.easting)) <= tolerance &&
+      Math.abs(same(first.northing) - same(last.northing)) <= tolerance
+      ? lastIndex
+      : -1;
+  })();
+
   const ids = new Set();
   points.forEach((point, index) => {
     const label = point?.id ? String(point.id) : String(index + 1);
@@ -50,8 +66,10 @@ export function validateCoordinatePoints(points, tolerance = 1e-9) {
     ) {
       errors.push('Point ' + label + ' has a missing or non-numeric Easting/Northing value.');
     }
-    if (ids.has(label)) errors.push('Duplicate point identifier: ' + label + '.');
-    ids.add(label);
+    if (index !== closingRowIndex) {
+      if (ids.has(label)) errors.push('Duplicate point identifier: ' + label + '.');
+      ids.add(label);
+    }
   });
 
   const finite = points.filter(point =>
@@ -145,10 +163,21 @@ export function azimuthToQuadrantBearing(azimuthDegrees) {
   if (Math.abs(azimuth - 180) <= epsilon) return 'S';
   if (Math.abs(azimuth - 270) <= epsilon) return 'W';
 
-  if (azimuth < 90) return 'N ' + formatDms(azimuth).text + ' E';
-  if (azimuth < 180) return 'S ' + formatDms(180 - azimuth).text + ' E';
-  if (azimuth < 270) return 'S ' + formatDms(azimuth - 180).text + ' W';
-  return 'N ' + formatDms(360 - azimuth).text + ' W';
+  // Work out the angle from the nearest north/south line and decide whether it
+  // rounds to 0 or 90 degrees at the printed precision (0.1 arc-second), so a
+  // bearing is never printed as "N 90° 00′ 00.0″ E" or "N 0° 00′ 00.0″ W".
+  const TENTHS_PER_DEGREE = 36000;
+  const quadrant = (angle, ns, ew) => {
+    const tenths = Math.round(angle * TENTHS_PER_DEGREE);
+    if (tenths <= 0) return ns;
+    if (tenths >= 90 * TENTHS_PER_DEGREE) return ew;
+    return ns + ' ' + formatDms(angle).text + ' ' + ew;
+  };
+
+  if (azimuth < 90) return quadrant(azimuth, 'N', 'E');
+  if (azimuth < 180) return quadrant(180 - azimuth, 'S', 'E');
+  if (azimuth < 270) return quadrant(azimuth - 180, 'S', 'W');
+  return quadrant(360 - azimuth, 'N', 'W');
 }
 
 function cross(a, b, c) {
@@ -352,6 +381,9 @@ export function parseCoordinateCsv(text) {
     });
   });
 
+  // Rows skipped above change the parcel geometry, so callers must be able to
+  // tell the person before the remaining rows are plotted.
+  const skippedRowCount = errors.length;
   if (points.length < 3) errors.push('At least three valid coordinate rows are required to plot a parcel.');
-  return { points, errors, delimiter };
+  return { points, errors, delimiter, skippedRowCount };
 }
