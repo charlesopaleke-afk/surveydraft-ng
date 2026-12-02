@@ -13,7 +13,7 @@ Audit date: 2026-12-01 · Branch: `audit/full-repo-review` (from `main` at `8cbd
 | Run | Result |
 |---|---|
 | Original `main`, `node --test` on 4 files | 95 passed, 1 failed (the Worker-auth file could not load: `jose` not installed) |
-| This branch, 4 runnable files (computation, audit-fixes, app-contract, sheet-text) | 125 passed, 0 failed |
+| This branch, 4 runnable files (computation, audit-fixes, app-contract, sheet-text) | 138 passed, 0 failed; plus 11 Worker tests (6 auth, 5 routes) run against a local stand-in for `jose` |
 | New tests run against original code (new exports stubbed) | 20 of 26 failed as intended; the 6 that passed are benchmark/guard tests of behaviour that was already correct |
 | `npm run build` | **Not run** (dependencies unavailable) |
 | JSX syntax | `App.jsx` and `main.jsx` parse with esbuild (syntax only; no bundle or runtime check) |
@@ -40,7 +40,7 @@ Residual: first sync after upgrade has no baseline and falls back to the old tim
 
 **C2 — PDF silently deletes non-ASCII characters (wrong content on a legal document).** Fixed.
 `survey-plan.mjs` `pdfSafeText` (orig. ~L426). Owner "Adébáyọ Ṣóyínká" printed as "ADBY YNK" while the preview showed it correctly. Bearings lost ′ and ″ (printed "N 45 deg 12 30.0 E").
-Fix: WinAnsi/Latin-1 characters now encode correctly (é, °, ², prime marks as ' and "). Characters the base font cannot draw (e.g. Yoruba ọ, ẹ, ṣ) are replaced by the base letter or "?", never dropped, and `describePdfTextLoss()` lists them; both export paths ask for confirmation showing exactly what will change. **Open:** printing those letters correctly needs an embedded font (a separate piece of work).
+Fix: WinAnsi/Latin-1 characters now encode correctly (é, °, ², prime marks as ' and "). Characters the base font cannot draw (e.g. Yoruba ọ, ẹ, ṣ) are replaced by the base letter or "?", never dropped, and `describePdfTextLoss()` lists them; both export paths ask for confirmation showing exactly what will change. **Follow-up (fixed):** the PDF now embeds DejaVu Sans regular and bold (`pdf-font.mjs`, fonts shipped with their licence), so Yoruba letters print exactly; verified by extracting text and rendering with poppler. Italic sheet text still uses Helvetica-Oblique (Latin-1 only, with the same confirmation prompt) because no italic font is bundled.
 Tests: encoding, loss reporting, `describePdfTextLoss`.
 
 ### HIGH
@@ -67,12 +67,12 @@ Note: template layout is a surveyor-review item; the north-arrow position was no
 | M2 | Bearings could print "N 90° 00′ 00.0″ E" / "N 0° 00′ 00.0″ W" after rounding (`azimuthToQuadrantBearing`) | Fixed + test |
 | M3 | `isClosedWithinTolerance` used a fixed 1e-12 absolute tolerance, so a perfect closed traverse with ~1 km sides reported "not closed" and a meaningless precision of ~6e15 (`traverse.mjs`) | Fixed + test |
 | M4 | `sync_events` table was missing from `surveydraft-schema.sql` (it exists in the deployed D1); a project create returned 500 after inserting if the audit write failed (`worker.js`) | Schema and Worker fixed. Worker change checked for syntax only; its tests need `jose`. |
-| M5 | `GET /api/projects` returns full JSON of up to 500 projects (up to 1 MiB each) and the old sync called it once per project | Client fixed (single-project fetch). Server list endpoint unchanged — Open |
+| M5 | `GET /api/projects` returns full JSON of up to 500 projects (up to 1 MiB each) and the old sync called it once per project | Fixed: `?summary=1` list mode (no project JSON), the app lists summaries and fetches one project to pull or sync; route tests added |
 | M6 | No Content-Security-Policy header | Report-only header added (observes, blocks nothing). Enforcing it is Open and needs browser testing: `script-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'` (`script-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'`); needs browser testing |
 | M7 | Docs claimed A4/A3 landscape; code and UI are portrait only; test count claim (100) not reproducible | Docs corrected |
-| M8 | Dense or tall parcels, or more than 30 vertices with a schedule, are blocked from export; no landscape, larger sheet or continuation sheets | Open (by design; needs product decision) |
-| M9 | `ft` is treated as the international foot (0.3048); US survey foot is not distinguished; title-block "AREA" now states its unit (fixed). Foot definition and grid-vs-ground area labelling | Open — surveyor decision needed |
-| M10 | Autosave is last-write-wins across browser tabs; a new unsaved project is not autosaved | Unload warning added for edited, never-saved projects. Multi-tab protection Open |
+| M8 | Dense or tall parcels, or more than 30 vertices with a schedule, are blocked from export; no landscape or larger sheets | Fixed: A4/A3/A2/A1 in portrait and landscape, same fit and north-arrow gates, exact MediaBox tests. Continuation sheets remain Open. Template layout on the new sizes is unreviewed by a surveyor |
+| M9 | `ft` is treated as the international foot (0.3048); US survey foot is not distinguished; `usft` (1200/3937 m) added next to the international foot; sheet area is labelled "GRID AREA" with its unit. **Wording needs licensed-surveyor review**; ground-area or scale-factor reduction is not computed |
+| M10 | Autosave is last-write-wins across browser tabs; a new unsaved project is not autosaved | Fixed: unload warning for edited, never-saved projects; a tab refuses to save over a project another tab saved after it was opened (manual saves can override after a prompt) |
 | M11 | Cloud ownership is the Access `sub`; changing identity provider would orphan existing cloud data | Open (design note) |
 
 ### LOW
@@ -93,7 +93,7 @@ React 19 + Vite 8 PWA, plain ES-module computation core separated from UI (good)
 ## 5. Test coverage gaps (still open)
 
 - Many `app-contract` tests only match source text; there are no browser or component tests and no print/scale measurement test on a real PDF.
-- Worker routes are untested: JWT success path, wrong audience/expired/tampered token, cross-user isolation, 409/428 conflict handling, file upload limits. These need a fake D1/KV and `jose` installed.
+- Worker routes are only partly tested: project list/get/create now have route tests with a fake D1. Still untested: JWT success path, wrong audience/expired/tampered token, update 409/428 conflict handling, file upload limits and file routes. The Worker tests need `jose` installed; here they were run against a local stand-in for `jose`, not the real library.
 - No test parses the generated PDF with an independent reader.
 - No property-based or large-vertex-count tests for the geometry module; no test of IndexedDB behaviour.
 - No independent benchmark data reviewed by a licensed surveyor.
