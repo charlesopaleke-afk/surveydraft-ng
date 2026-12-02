@@ -21,6 +21,9 @@ import {
   parseDrawingVertices,
   screenPointToDrawingCoordinate
 } from './drawing.mjs';
+import regularFontUrl from './DejaVuSans.ttf?url';
+import boldFontUrl from './DejaVuSans-Bold.ttf?url';
+import { createPdfFont } from './pdf-font.mjs';
 import { createSurveyPlanModel, renderSurveyPlanSvg, buildSurveyPlanPdf, describePdfTextLoss, SURVEY_PLAN_TEMPLATES, SURVEY_PAGE_SIZES_MM } from './survey-plan.mjs';
 import { createSheetText, detectSheetTextCollisions } from './sheet-text.mjs';
 import {
@@ -345,6 +348,27 @@ function Plot({ points, result, annotations = [], layers = [], editable = false,
       </svg>
     </div>
   );
+}
+
+// Full Unicode PDF fonts (DejaVu Sans, see DejaVu-LICENSE.txt). They are fetched only when a
+// PDF is exported. If they cannot be loaded (for example offline on first use) the PDF falls
+// back to Helvetica and the person is asked before any character is substituted.
+let pdfFontsPromise = null;
+function loadPdfFonts() {
+  if (!pdfFontsPromise) {
+    const fetchBytes = async url => {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error('Font download failed (' + response.status + ').');
+      return new Uint8Array(await response.arrayBuffer());
+    };
+    pdfFontsPromise = Promise.all([fetchBytes(regularFontUrl), fetchBytes(boldFontUrl)])
+      .then(([regular, bold]) => ({
+        regular: createPdfFont(regular, { name: 'DejaVuSans' }),
+        bold: createPdfFont(bold, { name: 'DejaVuSans-Bold' })
+      }))
+      .catch(() => { pdfFontsPromise = null; return null; });
+  }
+  return pdfFontsPromise;
 }
 
 export default function App() {
@@ -691,8 +715,8 @@ export default function App() {
 
   // The PDF font cannot draw every character (e.g. Yoruba under-dot vowels). Never
   // print different text silently: show exactly what will change and ask first.
-  const confirmPdfTextLoss = model => {
-    const losses = describePdfTextLoss(model);
+  const confirmPdfTextLoss = (model, fonts) => {
+    const losses = describePdfTextLoss(model, { fonts: fonts ?? undefined });
     if (!losses.length) return true;
     const lines = losses.slice(0, 6).map(item => '"' + item.original + '" will print as "' + item.printed + '"');
     return window.confirm('The PDF font cannot print some characters exactly:\n\n' + lines.join('\n') +
@@ -870,8 +894,9 @@ export default function App() {
       const localRecord = await getCurrentProjectRecord();
       setActiveProjectId(localRecord.id);
       await syncOneProject(localRecord);
-      if (!confirmPdfTextLoss(planModel)) throw new Error('Upload cancelled: some text cannot be printed exactly in the PDF font.');
-      const bytes = buildSurveyPlanPdf(planModel);
+      const fonts = await loadPdfFonts();
+      if (!confirmPdfTextLoss(planModel, fonts)) throw new Error('Upload cancelled: some text cannot be printed exactly in the PDF font.');
+      const bytes = buildSurveyPlanPdf(planModel, { fonts: fonts ?? undefined });
       const safeName = (localRecord.name || 'survey-plan').replace(/[^a-z0-9-_]+/gi, '-');
       const file = new File([bytes], safeName + '-' + pageSize.toLowerCase() + '-1-' + planScale + '.pdf', { type: 'application/pdf' });
       await uploadCloudFile(localRecord.id, file);
@@ -1181,11 +1206,12 @@ export default function App() {
     try { if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); } catch {}
   };
 
-  const downloadPlanPdf = () => {
+  const downloadPlanPdf = async () => {
     try {
       if (!planModel || planModel.error) throw new Error(planModel?.error ?? 'Valid parcel coordinates are required.');
-      if (!confirmPdfTextLoss(planModel)) { setMessage('PDF export cancelled. Edit the text that cannot be printed exactly, then export again.'); return; }
-      const bytes = buildSurveyPlanPdf(planModel);
+      const fonts = await loadPdfFonts();
+      if (!confirmPdfTextLoss(planModel, fonts)) { setMessage('PDF export cancelled. Edit the text that cannot be printed exactly, then export again.'); return; }
+      const bytes = buildSurveyPlanPdf(planModel, { fonts: fonts ?? undefined });
       const blob = new Blob([bytes], { type: 'application/pdf' });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');

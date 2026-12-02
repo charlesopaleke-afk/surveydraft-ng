@@ -57,7 +57,7 @@ test('survey-plan model applies layer visibility and renders polyline annotation
 });
 
 test('vector PDF export remains the plan editor export action', () => {
-  assert.match(app, /buildSurveyPlanPdf\(planModel\)/);
+  assert.match(app, /buildSurveyPlanPdf\(planModel, \{ fonts/);
   assert.match(app, /Export vector PDF/);
 });
 
@@ -85,7 +85,7 @@ test('viewport state is local to the plot and is not included in project storage
   assert.match(app, /const \[pan, setPan\] = useState\(\{ x: 0, y: 0 \}\)/);
   const saveRegion = app.slice(app.indexOf('saveProject({'), app.indexOf('saveProject({') + 1000);
   assert.doesNotMatch(saveRegion, /zoom|pan/);
-  assert.match(app, /buildSurveyPlanPdf\(planModel\)/);
+  assert.match(app, /buildSurveyPlanPdf\(planModel, \{ fonts/);
   assert.match(app, /Drag to pan · view only/);
 });
 
@@ -301,8 +301,10 @@ test('destructive imports and restores ask before replacing local data', () => {
 });
 
 test('PDF export tells the person before characters are substituted', () => {
-  assert.match(app, /describePdfTextLoss\(model\)/);
-  assert.equal((app.match(/confirmPdfTextLoss\(planModel\)/g) ?? []).length, 2);
+  assert.match(app, /describePdfTextLoss\(model, \{ fonts/);
+  assert.equal((app.match(/confirmPdfTextLoss\(planModel, fonts\)/g) ?? []).length, 2);
+  assert.equal((app.match(/buildSurveyPlanPdf\(planModel, \{ fonts: fonts \?\? undefined \}\)/g) ?? []).length, 2);
+  assert.match(app, /DejaVuSans\.ttf\?url/);
 });
 
 test('Cloud sync client sends same-origin authenticated requests without caching private API responses', () => {
@@ -352,7 +354,7 @@ test('custom sheet text collision warnings include generated sheet labels and sc
 });
 
 test('vector PDF exports custom text in all four bold and italic font combinations', () => {
-  assert.match(plan, /item\.bold \? \(item\.italic \? 'F4' : 'F2'\) : \(item\.italic \? 'F3' : 'F1'\)/);
+  assert.match(plan, /bold \? \(italic \? 'F4' : 'F2'\) : \(italic \? 'F3' : 'F1'\)/);
   assert.match(plan, /Helvetica-Oblique/);
   assert.match(plan, /Helvetica-BoldOblique/);
   assert.match(plan, /\/F4 7 0 R >> >> \/Contents 8 0 R/);

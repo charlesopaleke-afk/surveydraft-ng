@@ -1,5 +1,6 @@
 import { calculatePolygon } from './geometry.mjs';
 import { createSheetText } from './sheet-text.mjs';
+import { encodeEmbeddedText, buildEmbeddedFontObjects } from './pdf-font.mjs';
 import { getDrawingCoordinates, validateDrawingObjects, drawingLineAppearance, getVisibleDrawingObjects, DEFAULT_DRAWING_LAYERS, normalizeDrawingLayers, getAnnotationLayerId } from './drawing.mjs';
 
 // ISO 216 sheet sizes in millimetres. Portrait keys are "A4"; landscape keys are
@@ -548,17 +549,37 @@ export function encodePdfText(value) {
   return { literal: '(' + literal + ')', length, printed, replaced };
 }
 
-export function describePdfTextLoss(model) {
+// Which PDF font style a text command uses: F1 regular, F2 bold, F3 italic, F4 bold italic.
+function pdfFontKey(command) {
+  const bold = Boolean(command.bold);
+  const italic = command.type === 'sheetText' && Boolean(command.italic);
+  return bold ? (italic ? 'F4' : 'F2') : (italic ? 'F3' : 'F1');
+}
+
+function embeddedFontFor(fonts, key) {
+  return key === 'F1' ? fonts?.regular : key === 'F2' ? fonts?.bold : null;
+}
+
+export function describePdfTextLoss(model, options = {}) {
   const losses = [];
   const seen = new Set();
   for (const command of model?.commands ?? []) {
     if (command.type !== 'text' && command.type !== 'sheetText') continue;
-    const encoded = encodePdfText(command.text);
-    if (!encoded.replaced.length) continue;
     const original = String(command.text);
+    const font = embeddedFontFor(options.fonts, pdfFontKey(command));
+    let lost;
+    if (font) {
+      const encoded = encodeEmbeddedText(font, original);
+      if (!encoded.missing.length) continue;
+      lost = { original, printed: original.split('').map(character => encoded.missing.includes(character) ? '\u25A1' : character).join(''), characters: [...new Set(encoded.missing)] };
+    } else {
+      const encoded = encodePdfText(original);
+      if (!encoded.replaced.length) continue;
+      lost = { original, printed: encoded.printed, characters: [...new Set(encoded.replaced)] };
+    }
     if (seen.has(original)) continue;
     seen.add(original);
-    losses.push({ original, printed: encoded.printed, characters: [...new Set(encoded.replaced)] });
+    losses.push(lost);
   }
   return losses;
 }
@@ -573,7 +594,20 @@ function pdfNumber(value) {
   return fmt(value, 4).replace(/\.0+$/, '').replace(/(\.\d*?)0+$/, '$1');
 }
 
-export function buildSurveyPlanPdf(model) {
+export function buildSurveyPlanPdf(model, options = {}) {
+  const fonts = options.fonts ?? {};
+  const usedGlyphs = { F1: new Map(), F2: new Map() };
+  // Text run for one PDF font: an embedded Unicode font when supplied, otherwise Helvetica/WinAnsi.
+  const shapeText = (key, text, size) => {
+    const font = embeddedFontFor(fonts, key);
+    if (font) {
+      const encoded = encodeEmbeddedText(font, text);
+      encoded.glyphs.forEach((codePoint, glyph) => usedGlyphs[key].set(glyph, codePoint));
+      return { operand: encoded.operand, width: encoded.width * size / 1000 };
+    }
+    const encoded = encodePdfText(text);
+    return { operand: encoded.literal, width: encoded.length * size * 0.5 };
+  };
   if (model?.fit?.reservedAreasClear === false) throw new Error('Drawing content overlaps the north arrow. Move the plan with the placement offsets, choose a different scale, or use a larger sheet before exporting.');
   if (!model?.fit?.fits) throw new Error('The selected parcel and annotations do not fit this sheet at the chosen scale. Select a larger sheet or a smaller plotted scale.');
   if ((model.annotationLayout?.unresolvedLabels ?? 0) > 0) throw new Error('Some parcel labels could not be placed without collisions. Choose A3, use a smaller plotted scale, or adjust the parcel placement before exporting.');
@@ -619,11 +653,11 @@ export function buildSurveyPlanPdf(model) {
       );
       commands.push(item.fill && item.stroke ? 'B' : item.fill ? 'f' : 'S', 'Q');
     } else if (item.type === 'sheetText') {
-      const font = item.bold ? (item.italic ? 'F4' : 'F2') : (item.italic ? 'F3' : 'F1');
+      const font = pdfFontKey(item);
       const size = Number(item.fontSizeMm || 3) * mmToPt;
-      const encoded = encodePdfText(item.text);
-      const safe = encoded.literal;
-      const width = encoded.length * size * 0.5;
+      const run = shapeText(font, item.text, size);
+      const safe = run.operand;
+      const width = run.width;
       const x = item.align === 'center' ? Number(item.xMm) * mmToPt - width / 2 : item.align === 'right' ? Number(item.xMm) * mmToPt - width : Number(item.xMm) * mmToPt;
       const y = (model.page.height - Number(item.yMm)) * mmToPt;
       const angle = Number(item.rotationDeg || 0) * Math.PI / 180;
@@ -631,42 +665,70 @@ export function buildSurveyPlanPdf(model) {
       commands.push('BT', '/' + font + ' ' + pdfNumber(size) + ' Tf', pdfColor(item.color || COLORS.ink));
       commands.push(pdfNumber(c) + ' ' + pdfNumber(s) + ' ' + pdfNumber(-s) + ' ' + pdfNumber(c) + ' ' + pdfNumber(x) + ' ' + pdfNumber(y) + ' Tm', safe + ' Tj', 'ET');
     } else if (item.type === 'text') {
-      const font = item.bold ? 'F2' : 'F1';
+      const font = pdfFontKey(item);
       const size = item.size;
-      const encoded = encodePdfText(item.text);
-      const safe = encoded.literal;
-      const approximateWidth = encoded.length * size * 0.5;
+      const run = shapeText(font, item.text, size);
+      const safe = run.operand;
+      const approximateWidth = run.width;
       const x = item.align === 'center' ? item.x * mmToPt - approximateWidth / 2
         : item.align === 'right' ? item.x * mmToPt - approximateWidth : item.x * mmToPt;
       commands.push('BT', '/' + font + ' ' + pdfNumber(size) + ' Tf', pdfColor(item.color));
       commands.push(pdfNumber(x) + ' ' + pdfNumber(item.y * mmToPt) + ' Td', safe + ' Tj', 'ET');
     }
   }
+  const encoder = new TextEncoder();
   const stream = commands.join('\n') + '\n';
-  const streamLength = new TextEncoder().encode(stream).length;
+  const streamBytes = encoder.encode(stream);
   const pageWidth = model.page.width * mmToPt;
   const pageHeight = model.page.height * mmToPt;
+  const helvetica = ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique', 'Helvetica-BoldOblique'];
+  const fontObjects = helvetica.map(name => ({ body: '<< /Type /Font /Subtype /Type1 /BaseFont /' + name + ' /Encoding /WinAnsiEncoding >>' }));
+  const extraObjects = [];
+  ['F1', 'F2'].forEach((key, index) => {
+    const font = embeddedFontFor(fonts, key);
+    if (!font) return;
+    const built = buildEmbeddedFontObjects(font, usedGlyphs[key], 9 + extraObjects.length);
+    fontObjects[index] = { body: built.type0 };
+    extraObjects.push(...built.objects);
+  });
   const objects = [
-    '<< /Type /Catalog /Pages 2 0 R >>',
-    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + pdfNumber(pageWidth) + ' ' + pdfNumber(pageHeight) + '] /Resources << /Font << /F1 4 0 R /F2 5 0 R /F3 6 0 R /F4 7 0 R >> >> /Contents 8 0 R >>',
-    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
-    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>',
-    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Oblique /Encoding /WinAnsiEncoding >>',
-    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-BoldOblique /Encoding /WinAnsiEncoding >>',
-    '<< /Length ' + streamLength + ' >>\nstream\n' + stream + 'endstream'
+    { body: '<< /Type /Catalog /Pages 2 0 R >>' },
+    { body: '<< /Type /Pages /Kids [3 0 R] /Count 1 >>' },
+    { body: '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + pdfNumber(pageWidth) + ' ' + pdfNumber(pageHeight) + '] /Resources << /Font << /F1 4 0 R /F2 5 0 R /F3 6 0 R /F4 7 0 R >> >> /Contents 8 0 R >>' },
+    ...fontObjects,
+    { dict: '<< /Length ' + streamBytes.length + ' >>', stream: streamBytes },
+    ...extraObjects
   ];
-  let pdf = '%PDF-1.4\n% SurveyDraft NG vector drawing\n';
-  const offsets = [0];
+
+  const chunks = [];
+  let length = 0;
+  const push = chunk => {
+    const bytes = typeof chunk === 'string' ? encoder.encode(chunk) : chunk;
+    chunks.push(bytes);
+    length += bytes.length;
+  };
+  push('%PDF-1.4\n% SurveyDraft NG vector drawing\n');
+  const offsets = [];
   objects.forEach((object, index) => {
-    offsets.push(new TextEncoder().encode(pdf).length);
-    pdf += (index + 1) + ' 0 obj\n' + object + '\nendobj\n';
+    offsets.push(length);
+    push((index + 1) + ' 0 obj\n');
+    if (object.stream) {
+      push(object.dict + '\nstream\n');
+      push(object.stream);
+      push('\nendstream');
+    } else {
+      push(object.body);
+    }
+    push('\nendobj\n');
   });
-  const xrefOffset = new TextEncoder().encode(pdf).length;
-  pdf += 'xref\n0 ' + (objects.length + 1) + '\n0000000000 65535 f \n';
-  offsets.slice(1).forEach(offset => {
-    pdf += String(offset).padStart(10, '0') + ' 00000 n \n';
-  });
-  pdf += 'trailer\n<< /Size ' + (objects.length + 1) + ' /Root 1 0 R >>\nstartxref\n' + xrefOffset + '\n%%EOF';
-  return new TextEncoder().encode(pdf);
+  const xrefOffset = length;
+  let xref = 'xref\n0 ' + (objects.length + 1) + '\n0000000000 65535 f \n';
+  offsets.forEach(offset => { xref += String(offset).padStart(10, '0') + ' 00000 n \n'; });
+  xref += 'trailer\n<< /Size ' + (objects.length + 1) + ' /Root 1 0 R >>\nstartxref\n' + xrefOffset + '\n%%EOF';
+  push(xref);
+
+  const output = new Uint8Array(length);
+  let position = 0;
+  chunks.forEach(chunk => { output.set(chunk, position); position += chunk.length; });
+  return output;
 }

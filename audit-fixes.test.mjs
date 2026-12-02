@@ -7,6 +7,8 @@ import { calculateTraverse, adjustTraverse } from './traverse.mjs';
 import {
   createSurveyPlanModel, renderSurveyPlanSvg, buildSurveyPlanPdf, encodePdfText, describePdfTextLoss
 } from './survey-plan.mjs';
+import { readFileSync } from 'node:fs';
+import { createPdfFont, encodeEmbeddedText } from './pdf-font.mjs';
 import { createProjectRecord, parseProjectBackup, serializeProjectBackup } from './project-store.mjs';
 import { planCloudSync, getCloudBaseline, setCloudBaseline, clearCloudBaseline } from './cloud-sync.mjs';
 
@@ -397,4 +399,82 @@ test('area on the sheet is labelled as a grid area computed from the coordinates
   const areaTexts = model.commands.filter(c => c.type === 'text' && /AREA:/.test(c.text));
   assert.equal(areaTexts.length, 2);
   assert.ok(areaTexts.every(c => /GRID AREA:/.test(c.text)));
+});
+
+// ---- Embedded Unicode font ----------------------------------------------------
+
+const fontFiles = {
+  regular: readFileSync(new URL('./DejaVuSans.ttf', import.meta.url)),
+  bold: readFileSync(new URL('./DejaVuSans-Bold.ttf', import.meta.url))
+};
+const embeddedFonts = () => ({
+  regular: createPdfFont(fontFiles.regular, { name: 'DejaVuSans' }),
+  bold: createPdfFont(fontFiles.bold, { name: 'DejaVuSans-Bold' })
+});
+const latin1 = bytes => new TextDecoder('latin1').decode(bytes);
+
+function assertValidXref(bytes) {
+  const text = latin1(bytes);
+  const start = Number(text.match(/startxref\n(\d+)\n%%EOF$/)[1]);
+  assert.equal(text.slice(start, start + 4), 'xref');
+  const entries = [...text.slice(start).matchAll(/^(\d{10}) (\d{5}) ([nf]) $/gm)];
+  assert.ok(entries.length > 8);
+  entries.forEach((entry, index) => {
+    if (entry[3] === 'f') return;
+    assert.ok(text.startsWith(index + ' 0 obj\n', Number(entry[1])), 'object ' + index + ' offset');
+  });
+}
+
+test('the font reader finds Latin and Yoruba glyphs and reports missing ones', () => {
+  const { regular } = embeddedFonts();
+  for (const character of ['A', 'é', 'ọ', 'Ẹ', 'ṣ', '°', '′', '″', '²']) {
+    assert.ok(regular.has(character.codePointAt(0)), character);
+  }
+  assert.equal(regular.has('日'.codePointAt(0)), false);
+  assert.ok(regular.advance(regular.glyphId(0x57)) > regular.advance(regular.glyphId(0x69)), 'W is wider than i');
+  assert.deepEqual(encodeEmbeddedText(regular, 'a日b').missing, ['日']);
+  assert.throws(() => createPdfFont(new Uint8Array(64)), /TrueType/);
+});
+
+test('with the embedded font nothing in a Yoruba name is substituted', () => {
+  const model = createSurveyPlanModel({
+    points: square(), scale: 1000, includeCoordinateSchedule: false,
+    details: { propertyOwner: 'Adébáyọ Ṣóyínká Ọlá', locality: 'Ìkẹja, Ẹ̀gbá' },
+    sheetText: [{ text: 'Surveyed by Ọmọ̀láyọ̀ Ṣ.', xMm: 30, yMm: 60 }]
+  });
+  assert.ok(describePdfTextLoss(model).length > 0, 'Helvetica path still reports losses');
+  assert.deepEqual(describePdfTextLoss(model, { fonts: embeddedFonts() }), []);
+  const cjk = createSurveyPlanModel({ points: square(), scale: 1000, includeCoordinateSchedule: false, details: { propertyOwner: '日本' } });
+  const losses = describePdfTextLoss(cjk, { fonts: embeddedFonts() });
+  assert.deepEqual(losses[0].characters.sort(), ['日', '本']);
+});
+
+test('the embedded-font PDF is structurally valid and maps glyphs back to Unicode', () => {
+  const fonts = embeddedFonts();
+  const model = createSurveyPlanModel({
+    points: square(), scale: 1000, includeCoordinateSchedule: false,
+    details: { propertyOwner: 'Adébáyọ Ṣóyínká' },
+    sheetText: [{ text: 'Italic note', xMm: 30, yMm: 50, italic: true }]
+  });
+  const bytes = buildSurveyPlanPdf(model, { fonts });
+  assertValidXref(bytes);
+  const text = latin1(bytes);
+  assert.match(text, /\/Subtype \/Type0 \/BaseFont \/DejaVuSans \/Encoding \/Identity-H/);
+  assert.match(text, /\/BaseFont \/DejaVuSans-Bold \/Encoding \/Identity-H/);
+  assert.equal((text.match(/\/FontFile2 \d+ 0 R/g) ?? []).length, 2);
+  assert.ok(text.includes('/Length1 ' + fontFiles.regular.length));
+  assert.ok(text.includes('/Length1 ' + fontFiles.bold.length));
+  assert.match(text, /<[0-9a-f]{4}> <1ecd>/, 'ToUnicode maps a glyph to U+1ECD');
+  assert.match(text, /<[0-9a-f]{4}> <1e62>/, 'ToUnicode maps a glyph to U+1E62');
+  // Italic has no embedded font in this build: it keeps the Helvetica-Oblique fallback.
+  assert.match(text, /\/BaseFont \/Helvetica-Oblique/);
+  assert.match(text, /\/MediaBox \[0 0 595\.2756 841\.8898\]/);
+});
+
+test('the Helvetica-only PDF still has a valid cross-reference table', () => {
+  assertValidXref(buildSurveyPlanPdf(createSurveyPlanModel({ points: square(), scale: 1000 })));
+});
+
+test('fonts ship with their licence file', () => {
+  assert.match(readFileSync(new URL('./DejaVu-LICENSE.txt', import.meta.url), 'utf8'), /Bitstream Vera/);
 });
