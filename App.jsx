@@ -21,7 +21,7 @@ import {
   parseDrawingVertices,
   screenPointToDrawingCoordinate
 } from './drawing.mjs';
-import { createSurveyPlanModel, renderSurveyPlanSvg, buildSurveyPlanPdf, describePdfTextLoss, SURVEY_PLAN_TEMPLATES } from './survey-plan.mjs';
+import { createSurveyPlanModel, renderSurveyPlanSvg, buildSurveyPlanPdf, describePdfTextLoss, SURVEY_PLAN_TEMPLATES, SURVEY_PAGE_SIZES_MM } from './survey-plan.mjs';
 import { createSheetText, detectSheetTextCollisions } from './sheet-text.mjs';
 import {
   saveProject,
@@ -1419,7 +1419,7 @@ export default function App() {
 
         <section className="project-bar">
           <label>Project name<input value={projectName} onChange={event => setProjectName(event.target.value)} /></label>
-          <label>Coordinate unit<select value={unit} onChange={event => setUnit(event.target.value)}><option value="m">Metres (m)</option><option value="ft">Feet (ft)</option></select></label>
+          <label>Coordinate unit<select value={unit} onChange={event => setUnit(event.target.value)}><option value="m">Metres (m)</option><option value="ft">International feet (ft)</option><option value="usft">US survey feet (usft)</option></select></label>
           <label>Declared coordinate reference<select value={crs} onChange={event => { setCrs(event.target.value); setCrsConfirmed(false); }}><option>UTM Zone 31N</option><option>UTM Zone 32N</option><option>Local grid / other</option><option>Unknown — not confirmed</option></select></label>
           <label className="confirm-crs"><input type="checkbox" checked={crsConfirmed} onChange={event => setCrsConfirmed(event.target.checked)} /> I confirm this CRS selection is from the field/job records</label>
         </section>
@@ -1453,7 +1453,7 @@ export default function App() {
         {activeTab === 'parcel' && (
           <>
             <section className="metrics">
-              <Metric label="Polygon area" value={summary ? fmt(summary.area, 3) : '—'} unit={summary?.areaUnit ?? (unit === 'm' ? 'm²' : 'ft²')} note="Planar coordinate area" />
+              <Metric label="Polygon area" value={summary ? fmt(summary.area, 3) : '—'} unit={summary?.areaUnit ?? (unit === 'm' ? 'm²' : unit === 'usft' ? 'US ft²' : 'ft²')} note="Planar coordinate area" />
               <Metric label="Perimeter" value={summary ? fmt(summary.perimeter, 3) : '—'} unit={unit} note="Closed boundary length" />
               <Metric label="Boundary points" value={String(summary?.points.length ?? points.length)} unit="vertices" note="In entered sequence" />
               <Metric label="Segments" value={String(segments.length)} unit="edges" note="Last point returns to first" />
@@ -1615,7 +1615,7 @@ export default function App() {
               <div className="plan-settings">
                 <label>Template profile<select value={templateId} onChange={event => setTemplateId(event.target.value)}>{Object.values(SURVEY_PLAN_TEMPLATES).map(template => <option key={template.id} value={template.id}>{template.label}</option>)}</select></label>
                 <label>Plan title<input value={planTitle} onChange={event => setPlanTitle(event.target.value)} placeholder="SURVEY PLAN" /></label>
-                <label>Paper size<select value={pageSize} onChange={event => setPageSize(event.target.value)}><option value="A4">A4 portrait · 210 × 297 mm</option><option value="A3">A3 portrait · 297 × 420 mm</option></select></label>
+                <label>Paper size<select value={pageSize} onChange={event => setPageSize(event.target.value)}>{Object.entries(SURVEY_PAGE_SIZES_MM).map(([key, size]) => <option key={key} value={key}>{key.replace('-landscape', '')} {key.endsWith('-landscape') ? 'landscape' : 'portrait'} · {size.width} × {size.height} mm</option>)}</select></label>
                 <label>Plot scale<select value={planScale} onChange={event => setPlanScale(event.target.value)}>{['250','500','1000','2000','2500','5000','10000'].map(value => <option key={value} value={value}>1:{value}</option>)}</select></label>
                 <label>Property owner<input value={planDetails.propertyOwner} onChange={event => updatePlanDetail('propertyOwner', event.target.value)} placeholder="Name of owner / applicant" /></label>
                 <label>Locality / town<input value={planDetails.locality} onChange={event => updatePlanDetail('locality', event.target.value)} placeholder="Village, town or layout" /></label>
@@ -1657,7 +1657,7 @@ export default function App() {
                   <span>Available drawing area: {planModel.fit.availableWidthMm.toFixed(1)} × {planModel.fit.availableHeightMm.toFixed(1)} mm</span>
                   <span>Page shift: X {planModel.fit.offsetXmm.toFixed(1)} mm · Y {planModel.fit.offsetYmm.toFixed(1)} mm</span>
                   {includeCoordinateSchedule && <span>Coordinate schedule: {planModel.schedule.fits ? points.length + ' points in ' + planModel.schedule.groups + ' column group(s)' : 'The sheet schedule supports up to 30 points.'}</span>}
-                  {!planModel.fit.xFits || !planModel.fit.yFits ? <span>Geometry is outside the drawing frame. Adjust the page shifts, use A3 or select a smaller plotted scale.</span> : null}
+                  {!planModel.fit.xFits || !planModel.fit.yFits ? <span>Geometry is outside the drawing frame. Adjust the page shifts, use a larger sheet or landscape, or select a smaller plotted scale.</span> : null}
                   {!planModel.fit.fits && <span>Scale is never changed automatically to force a fit.</span>}
                 </div>
               )}
@@ -1675,7 +1675,7 @@ export default function App() {
               <p className="subtle-text">The schedule uses the coordinates currently entered in the project. It does not transform, adjust or correct them.</p>
             </section>
             <section className="panel plan-preview-panel">
-              <div className="panel-heading"><div><strong>Survey plan sheet preview</strong><small>{pageSize} portrait · millimetre page model · grid north</small></div><span className="live-pill">1:{planScale}</span></div>
+              <div className="panel-heading"><div><strong>Survey plan sheet preview</strong><small>{pageSize.replace('-landscape', '')} {pageSize.endsWith('-landscape') ? 'landscape' : 'portrait'} · millimetre page model · grid north</small></div><span className="live-pill">1:{planScale}</span></div>
               {planSvgMarkup ? <div className="plan-preview-canvas sheet-text-drag-canvas" role="group" aria-label="Interactive survey plan sheet preview. Drag custom text to reposition it." onPointerDown={startSheetTextDrag} onPointerMove={moveSheetTextDrag} onPointerUp={endSheetTextDrag} onPointerCancel={endSheetTextDrag} dangerouslySetInnerHTML={{ __html: planSvgMarkup }} /> : <p className="subtle-text">Resolve the coordinate inputs to generate the plan sheet preview.</p>}
               <p className="plan-review-note">Draft layout only. It does not create a professional signature, SURCON seal or certification. Confirm the jurisdiction-specific title block, coordinate reference, calculations and all annotations with the responsible licensed surveyor before use.</p>
             </section>

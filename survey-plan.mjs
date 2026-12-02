@@ -2,10 +2,15 @@ import { calculatePolygon } from './geometry.mjs';
 import { createSheetText } from './sheet-text.mjs';
 import { getDrawingCoordinates, validateDrawingObjects, drawingLineAppearance, getVisibleDrawingObjects, DEFAULT_DRAWING_LAYERS, normalizeDrawingLayers, getAnnotationLayerId } from './drawing.mjs';
 
-export const SURVEY_PAGE_SIZES_MM = Object.freeze({
-  A4: Object.freeze({ width: 210, height: 297 }),
-  A3: Object.freeze({ width: 297, height: 420 })
-});
+// ISO 216 sheet sizes in millimetres. Portrait keys are "A4"; landscape keys are
+// "A4-landscape" so older saved projects (which stored only "A4"/"A3") keep working.
+const ISO_PORTRAIT_MM = { A4: [210, 297], A3: [297, 420], A2: [420, 594], A1: [594, 841] };
+export const SURVEY_PAGE_SIZES_MM = Object.freeze(Object.fromEntries(
+  Object.entries(ISO_PORTRAIT_MM).flatMap(([name, [width, height]]) => [
+    [name, Object.freeze({ width, height })],
+    [name + '-landscape', Object.freeze({ width: height, height: width })]
+  ])
+));
 
 export const SURVEY_PLAN_TEMPLATES = Object.freeze({
   standard: Object.freeze({
@@ -175,7 +180,7 @@ export function createSurveyPlanModel({
   sheetText = []
 } = {}) {
   if (!Array.isArray(points)) throw new TypeError('Survey plan needs a coordinate point array.');
-  if (!SURVEY_PAGE_SIZES_MM[pageSize]) throw new TypeError('Choose A4 or A3 paper size.');
+  if (!SURVEY_PAGE_SIZES_MM[pageSize]) throw new TypeError('Choose a supported paper size: ' + Object.keys(SURVEY_PAGE_SIZES_MM).join(', ') + '.');
   // Never trust layer or sheet-text objects that came from storage or the cloud.
   layers = normalizeDrawingLayers(layers);
   const safeSheetText = (Array.isArray(sheetText) ? sheetText : []).flatMap(item => {
@@ -194,7 +199,8 @@ export function createSurveyPlanModel({
   const maxE = Math.max(...allCoordinates.map(point => Number(point.easting)));
   const minN = Math.min(...allCoordinates.map(point => Number(point.northing)));
   const maxN = Math.max(...allCoordinates.map(point => Number(point.northing)));
-  const unitToMetres = unit === 'ft' ? 0.3048 : 1;
+  // International foot = 0.3048 m exactly; US survey foot = 1200/3937 m exactly.
+  const unitToMetres = unit === 'ft' ? 0.3048 : unit === 'usft' ? 1200 / 3937 : 1;
   const unitToMmAtScale = unitToMetres * 1000 / denominator;
   const template = SURVEY_PLAN_TEMPLATES[templateId];
   if (!template) throw new TypeError('Choose a supported survey-plan template profile.');
@@ -256,7 +262,7 @@ export function createSurveyPlanModel({
   addText(commands, page.width / 2, page.height - 22, 'PLAN SHOWING PROPERTY', 6.5, { align: 'center', color: template.borderColor });
   addText(commands, page.width / 2, page.height - 29, normalizedDetails.propertyOwner ? 'SAID TO BELONG TO ' + normalizedDetails.propertyOwner.toUpperCase() : 'PROPERTY OWNER: NOT SPECIFIED', 6.2, { bold: true, align: 'center' });
   addText(commands, page.width / 2, page.height - 36, location ? 'OFF ' + location.toUpperCase() : 'LOCATION DETAILS TO BE ENTERED', 5.8, { align: 'center' });
-  addText(commands, page.width / 2, page.height - 43, 'SCALE 1:' + denominator + '   |   AREA: ' + fmt(result.area, 3) + ' ' + (result.areaUnit ?? (unit === 'm' ? 'SQ. MTS.' : 'SQ. FT.')), 5.8, { bold: true, align: 'center', color: template.borderColor });
+  addText(commands, page.width / 2, page.height - 43, 'SCALE 1:' + denominator + '   |   GRID AREA: ' + fmt(result.area, 3) + ' ' + (result.areaUnit ?? (unit === 'm' ? 'SQ. MTS.' : 'SQ. FT.')), 5.8, { bold: true, align: 'center', color: template.borderColor });
 
   commands.push({ type: 'rect', x: frame.x, y: frame.y, width: frame.width, height: frame.height, stroke: template.borderColor, lineWidth: template.frameBorderWidth });
 
@@ -404,7 +410,7 @@ export function createSurveyPlanModel({
   addText(commands, leftEdge + 2, bottomY, normalizedDetails.planNumber || 'TO BE ASSIGNED', 4.5, { bold: true });
   addText(commands, rightEdge + 2, topY, 'DRAFT COPY', 4.6, { bold: true, align: 'center', color: template.borderColor });
   addText(commands, rightEdge + 2, bottomY, 'FOR PROFESSIONAL REVIEW', 3.8, { align: 'center' });
-  addText(commands, block.x + 2, block.y + 1.5, 'DATE: ' + (normalizedDetails.surveyDate || 'NOT SPECIFIED') + '  |  SCALE 1:' + denominator + '  |  AREA: ' + fmt(result.area, 2) + ' ' + (result.areaUnit ?? (unit === 'm' ? 'm²' : 'ft²')), 3.9, { color: COLORS.muted });
+  addText(commands, block.x + 2, block.y + 1.5, 'DATE: ' + (normalizedDetails.surveyDate || 'NOT SPECIFIED') + '  |  SCALE 1:' + denominator + '  |  GRID AREA: ' + fmt(result.area, 2) + ' ' + (result.areaUnit ?? (unit === 'm' ? 'm²' : 'ft²')), 3.9, { color: COLORS.muted });
   addText(commands, block.x + block.width - 2, block.y + 1.5, 'CRS: ' + crs + (crsConfirmed ? ' (CONFIRMED)' : ' (UNCONFIRMED)'), 3.8, { align: 'right', color: COLORS.muted });
   if (String(scaleFactorNote || '').trim()) addText(commands, page.width / 2, block.y + block.height + 2, 'SCALE FACTOR / VECTOR NOTE: ' + scaleFactorNote, 4, { align: 'center', color: COLORS.muted });
   addText(commands, page.width / 2, block.y + block.height + 5.5, 'DRAFT - NOT FOR LODGEMENT OR CERTIFICATION', 4.2, { bold: true, align: 'center', color: template.borderColor });

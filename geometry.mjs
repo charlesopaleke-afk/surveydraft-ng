@@ -239,8 +239,8 @@ export function findSelfIntersections(points, tolerance = 1e-9) {
 export function calculatePolygon(points, options = {}) {
   const tolerance = options.tolerance ?? 1e-9;
   const unit = options.unit ?? 'm';
-  if (!['m', 'ft'].includes(unit)) {
-    throw new RangeError('Supported planar coordinate units are metres (m) and feet (ft).');
+  if (!['m', 'ft', 'usft'].includes(unit)) {
+    throw new RangeError('Supported planar coordinate units are metres (m), international feet (ft) and US survey feet (usft).');
   }
 
   const validation = validateCoordinatePoints(points, tolerance);
@@ -293,7 +293,7 @@ export function calculatePolygon(points, options = {}) {
     perimeter,
     orientation: signedArea > 0 ? 'counterclockwise' : 'clockwise',
     linearUnit: unit,
-    areaUnit: unit === 'm' ? 'm²' : 'ft²',
+    areaUnit: unit === 'm' ? 'm²' : unit === 'usft' ? 'US ft²' : 'ft²',
     extent: {
       minEasting: Math.min(...ring.map(point => point.easting)),
       maxEasting: Math.max(...ring.map(point => point.easting)),

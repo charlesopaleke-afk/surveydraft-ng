@@ -352,3 +352,49 @@ test('the title-block footer states the area unit', () => {
   const feet = createSurveyPlanModel({ points: square(), unit: 'ft', scale: 1000, includeCoordinateSchedule: false });
   assert.ok(feet.commands.some(c => c.type === 'text' && /AREA: 10000\.00 ft²$/.test(c.text)));
 });
+
+// ---- Sheets and units -------------------------------------------------------
+
+test('larger and landscape sheets have exact ISO dimensions in the PDF MediaBox', () => {
+  const box = (pageSize, points) => new TextDecoder('latin1')
+    .decode(buildSurveyPlanPdf(createSurveyPlanModel({ points, scale: 1000, pageSize, includeCoordinateSchedule: false })))
+    .match(/MediaBox \[([^\]]*)\]/)[1];
+  const mmToPt = mm => (mm * 72 / 25.4).toFixed(4).replace(/\.?0+$/, '');
+  for (const [size, width, height, points] of [
+    ['A2', 420, 594, rectangle(300, 400)],
+    ['A1', 594, 841, rectangle(300, 400)],
+    ['A3-landscape', 420, 297, rectangle(200, 100)],
+    ['A1-landscape', 841, 594, rectangle(600, 300)]
+  ]) {
+    assert.equal(box(size, points), '0 0 ' + mmToPt(width) + ' ' + mmToPt(height), size);
+  }
+});
+
+test('landscape sheets are still gated by the same fit and north-arrow checks', () => {
+  const wide = createSurveyPlanModel({ points: rectangle(150, 40), scale: 1000, pageSize: 'A4-landscape', includeCoordinateSchedule: false });
+  assert.equal(wide.fit.fits, true);
+  const tooTall = createSurveyPlanModel({ points: rectangle(100, 60), scale: 1000, pageSize: 'A4-landscape', includeCoordinateSchedule: false });
+  assert.equal(tooTall.fit.fits, false);
+  assert.throws(() => buildSurveyPlanPdf(tooTall));
+  assert.throws(() => createSurveyPlanModel({ points: square(), scale: 1000, pageSize: 'A5' }), /supported paper size/);
+});
+
+test('international and US survey feet convert with their exact definitions', () => {
+  const edge = unit => {
+    const model = createSurveyPlanModel({ points: rectangle(1000, 500), unit, scale: 5000, includeCoordinateSchedule: false });
+    const ring = model.commands.find(c => c.type === 'polyline' && c.lineWidth === 0.55).points;
+    return Math.hypot(ring[0].x - ring[1].x, ring[0].y - ring[1].y);
+  };
+  assert.ok(Math.abs(edge('ft') - 1000 * 0.3048 * 1000 / 5000) < 1e-9);
+  assert.ok(Math.abs(edge('usft') - 1000 * (1200 / 3937) * 1000 / 5000) < 1e-9);
+  assert.equal(calculatePolygon(square(), { unit: 'usft' }).areaUnit, 'US ft²');
+  assert.equal(createProjectRecord({ name: 'u', points: [], annotations: [], unit: 'usft' }).unit, 'usft');
+  assert.equal(createProjectRecord({ name: 'u', points: [], annotations: [], unit: 'yards' }).unit, 'm');
+});
+
+test('area on the sheet is labelled as a grid area computed from the coordinates', () => {
+  const model = createSurveyPlanModel({ points: square(), scale: 1000, includeCoordinateSchedule: false });
+  const areaTexts = model.commands.filter(c => c.type === 'text' && /AREA:/.test(c.text));
+  assert.equal(areaTexts.length, 2);
+  assert.ok(areaTexts.every(c => /GRID AREA:/.test(c.text)));
+});

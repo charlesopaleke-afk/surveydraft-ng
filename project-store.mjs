@@ -32,7 +32,7 @@ export function createProjectRecord(input = {}) {
         try { return [createSheetText(item)]; } catch { return []; }
       })
       : [],
-    unit: input.unit === 'ft' ? 'ft' : 'm',
+    unit: input.unit === 'ft' || input.unit === 'usft' ? input.unit : 'm',
     crs: String(input.crs ?? 'Unknown — not confirmed'),
     crsConfirmed: input.crsConfirmed === true,
     points: input.points.map(point => ({ ...point })),
