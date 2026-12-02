@@ -9,7 +9,7 @@ import {
 } from './survey-plan.mjs';
 import { readFileSync } from 'node:fs';
 import { createPdfFont, encodeEmbeddedText } from './pdf-font.mjs';
-import { createProjectRecord, parseProjectBackup, serializeProjectBackup } from './project-store.mjs';
+import { isStaleLocalWrite, createProjectRecord, parseProjectBackup, serializeProjectBackup } from './project-store.mjs';
 import { planCloudSync, getCloudBaseline, setCloudBaseline, clearCloudBaseline } from './cloud-sync.mjs';
 
 const square = (side = 100) => [
@@ -477,4 +477,11 @@ test('the Helvetica-only PDF still has a valid cross-reference table', () => {
 
 test('fonts ship with their licence file', () => {
   assert.match(readFileSync(new URL('./DejaVu-LICENSE.txt', import.meta.url), 'utf8'), /Bitstream Vera/);
+});
+
+test('a write is stale only when the stored copy changed after this tab last saw it', () => {
+  assert.equal(isStaleLocalWrite('2026-12-02T09:00:00.000Z', '2026-12-02T09:00:00.000Z'), false);
+  assert.equal(isStaleLocalWrite('2026-12-02T09:00:00.000Z', '2026-12-02T09:05:00.000Z'), true);
+  assert.equal(isStaleLocalWrite(undefined, '2026-12-02T09:05:00.000Z'), false);
+  assert.equal(isStaleLocalWrite('2026-12-02T09:00:00.000Z', undefined), false);
 });

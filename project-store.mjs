@@ -154,3 +154,12 @@ export async function deleteProject(id) {
   await runTransaction('readwrite', store => store.delete(String(id)));
   return true;
 }
+
+/**
+ * True when the stored copy of a project was saved by someone else (another tab or
+ * window) after this tab last loaded or saved it, so writing now would replace
+ * their changes. Unknown timestamps never count as stale.
+ */
+export function isStaleLocalWrite(lastKnownUpdatedAt, storedUpdatedAt) {
+  return Boolean(lastKnownUpdatedAt && storedUpdatedAt && lastKnownUpdatedAt !== storedUpdatedAt);
+}

@@ -27,10 +27,11 @@ import { createPdfFont } from './pdf-font.mjs';
 import { createSurveyPlanModel, renderSurveyPlanSvg, buildSurveyPlanPdf, describePdfTextLoss, SURVEY_PLAN_TEMPLATES, SURVEY_PAGE_SIZES_MM } from './survey-plan.mjs';
 import { createSheetText, detectSheetTextCollisions } from './sheet-text.mjs';
 import {
-  saveProject,
+  saveProject as saveProjectRaw,
   listProjects,
-  getProject,
-  deleteProject,
+  getProject as getProjectRaw,
+  deleteProject as deleteProjectRaw,
+  isStaleLocalWrite,
   serializeProjectBackup,
   parseProjectBackup
 } from './project-store.mjs';
@@ -348,6 +349,39 @@ function Plot({ points, result, annotations = [], layers = [], editable = false,
       </svg>
     </div>
   );
+}
+
+// Several tabs can have the same project open and each autosaves its whole state, so
+// the last tab to save would silently erase the other's edits. Each tab remembers the
+// timestamp it last loaded or saved per project and refuses to write over a newer copy.
+const knownStoredStamps = new Map();
+
+async function getProject(id) {
+  const record = await getProjectRaw(id);
+  if (record) knownStoredStamps.set(record.id, record.updatedAt);
+  return record;
+}
+
+async function deleteProject(id) {
+  await deleteProjectRaw(id);
+  knownStoredStamps.delete(id);
+}
+
+async function saveProject(input, { interactive = true } = {}) {
+  if (input?.id) {
+    const stored = await getProjectRaw(input.id);
+    if (stored && isStaleLocalWrite(knownStoredStamps.get(input.id), stored.updatedAt)) {
+      const proceed = interactive && window.confirm('This project was saved from another tab or window after you opened it here. Saving now will replace those changes. Save anyway?');
+      if (!proceed) {
+        const conflict = new Error('This project was changed in another tab or window after it was opened here, so it was not saved. Reopen it from Saved projects to see the other changes.');
+        conflict.code = 'STALE_LOCAL_PROJECT';
+        throw conflict;
+      }
+    }
+  }
+  const record = await saveProjectRaw(input);
+  knownStoredStamps.set(record.id, record.updatedAt);
+  return record;
 }
 
 // Full Unicode PDF fonts (DejaVu Sans, see DejaVu-LICENSE.txt). They are fetched only when a
@@ -1145,7 +1179,7 @@ export default function App() {
           planOffsetYmm,
           layers: drawingLayers,
           sheetText
-        });
+        }, { interactive: false });
         setAutoSaveStatus('saved');
         setAutoSaveError('');
         setSavedProjects(await listProjects());
@@ -1153,7 +1187,7 @@ export default function App() {
       } catch (error) {
         setAutoSaveStatus('error');
         setAutoSaveError(error.message);
-        setStorageAvailable(false);
+        if (error.code !== 'STALE_LOCAL_PROJECT') setStorageAvailable(false);
       }
     }, 800);
 

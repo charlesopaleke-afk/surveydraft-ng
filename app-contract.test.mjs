@@ -364,3 +364,10 @@ test('closing the tab warns about an unsaved, edited new project', () => {
   assert.match(app, /addEventListener\('beforeunload', warn\)/);
   assert.match(app, /removeEventListener\('beforeunload', warn\)/);
 });
+
+test('saving never overwrites a project that another tab saved after it was opened here', () => {
+  assert.match(app, /isStaleLocalWrite\(knownStoredStamps\.get\(input\.id\), stored\.updatedAt\)/);
+  assert.match(app, /STALE_LOCAL_PROJECT/);
+  assert.match(app, /\}, \{ interactive: false \}\);\n\s+setAutoSaveStatus\('saved'\)/);
+  assert.match(app, /knownStoredStamps\.set\(record\.id, record\.updatedAt\)/);
+});
