@@ -282,7 +282,7 @@ test('Cloud project updates only overwrite the cloud copy this device last synch
   assert.match(app, /updateCloudProject\(localRecord, plan\.expectedUpdatedAt\)/);
   assert.doesNotMatch(app, /updateCloudProject\(localRecord, remote\.updatedAt\)/);
   assert.match(app, /setCloudBaseline\(localRecord\.id, updated\.updatedAt\)/);
-  assert.match(app, /setCloudBaseline\(record\.id, remote\.updatedAt\)/);
+  assert.match(app, /setCloudBaseline\(record\.id, full\.updatedAt\)/);
   assert.match(app, /SYNC_CONFLICT/);
   assert.match(app, /sameCloudProjectContent/);
   assert.match(cloudSync, /export function planCloudSync/);
@@ -370,4 +370,10 @@ test('saving never overwrites a project that another tab saved after it was open
   assert.match(app, /STALE_LOCAL_PROJECT/);
   assert.match(app, /\}, \{ interactive: false \}\);\n\s+setAutoSaveStatus\('saved'\)/);
   assert.match(app, /knownStoredStamps\.set\(record\.id, record\.updatedAt\)/);
+});
+
+test('the cloud list uses summaries and a pull fetches the single full project', () => {
+  assert.match(cloudSync, /request\('\/api\/projects\?summary=1'\)/);
+  assert.match(app, /const full = await getCloudProject\(remote\.id\)/);
+  assert.match(app, /saveProject\(full\.project\)/);
 });

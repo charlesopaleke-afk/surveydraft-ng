@@ -856,13 +856,16 @@ export default function App() {
 
   const pullSelectedCloudProject = async () => {
     const remote = cloudProjects.find(project => project.id === cloudSelectedProjectId);
-    if (!remote?.project) return;
+    if (!remote) return;
     const localSummary = savedProjects.find(project => project.id === remote.id);
     if (localSummary && !window.confirm('Replace the local copy of "' + remote.name + '" with the cloud version? A backup is recommended first.')) return;
     setCloudBusy(true);
     try {
-      const record = await saveProject(remote.project);
-      setCloudBaseline(record.id, remote.updatedAt);
+      // The list only carries summaries; fetch the full project being pulled.
+      const full = await getCloudProject(remote.id);
+      if (!full?.project) throw new Error('The cloud project could not be found.');
+      const record = await saveProject(full.project);
+      setCloudBaseline(record.id, full.updatedAt);
       setActiveProjectId(record.id);
       setProjectStatus('draft');
       setSelectedProjectId(record.id);
@@ -1815,7 +1818,7 @@ export default function App() {
                       className={'cloud-project-row ' + (cloudSelectedProjectId === project.id ? 'selected' : '')}
                       onClick={() => setCloudSelectedProjectId(project.id)}
                     >
-                      <span><strong>{project.name}</strong><small>{project.project?.points?.length ?? 0} coordinate points · Updated {new Date(project.updatedAt).toLocaleString()}</small></span>
+                      <span><strong>{project.name}</strong><small>Updated {new Date(project.updatedAt).toLocaleString()}</small></span>
                       <span className="cloud-project-arrow">›</span>
                     </button>
                   ))}

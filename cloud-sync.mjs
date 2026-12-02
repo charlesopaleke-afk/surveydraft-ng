@@ -68,7 +68,7 @@ export function getCurrentUser() {
 }
 
 export async function listCloudProjects() {
-  const payload = await request('/api/projects');
+  const payload = await request('/api/projects?summary=1');
   return Array.isArray(payload.projects) ? payload.projects : [];
 }
 

@@ -193,17 +193,22 @@ function projectFromRow(row) {
   catch { return null; }
 }
 
-async function handleProjects(request, env, user, url) {
+export async function handleProjects(request, env, user, url) {
   if (url.pathname === "/api/projects" && request.method === "GET") {
+    // ?summary=1 lists names and timestamps only. The full list can carry up to 500
+    // projects of up to 1 MiB each, so clients fetch one project at a time instead.
+    const summary = url.searchParams.get("summary") === "1";
     const result = await env.DB.prepare(
-      "SELECT id, name, schema_version, metadata_json, created_at, updated_at FROM projects WHERE owner_id = ? ORDER BY updated_at DESC LIMIT 500"
+      summary
+        ? "SELECT id, name, schema_version, created_at, updated_at FROM projects WHERE owner_id = ? ORDER BY updated_at DESC LIMIT 500"
+        : "SELECT id, name, schema_version, metadata_json, created_at, updated_at FROM projects WHERE owner_id = ? ORDER BY updated_at DESC LIMIT 500"
     ).bind(user.id).all();
     return json({
       projects: result.results.map(row => ({
         id: row.id,
         name: row.name,
         schemaVersion: row.schema_version,
-        project: projectFromRow(row),
+        ...(summary ? {} : { project: projectFromRow(row) }),
         createdAt: row.created_at,
         updatedAt: row.updated_at
       }))
