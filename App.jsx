@@ -28,6 +28,7 @@ import boldFontUrl from './DejaVuSans-Bold.ttf?url';
 import { createPdfFont } from './pdf-font.mjs';
 import { createSurveyPlanModel, renderSurveyPlanSvg, buildSurveyPlanPdf, describePdfTextLoss, SURVEY_PLAN_TEMPLATES, SURVEY_PAGE_SIZES_MM } from './survey-plan.mjs';
 import { createSheetText, detectSheetTextCollisions } from './sheet-text.mjs';
+import WelcomeScreen from './WelcomeScreen.jsx';
 import {
   saveProject as saveProjectRaw,
   listProjects,
@@ -516,6 +517,13 @@ export default function App() {
   const [selectedProjectId, setSelectedProjectId] = useState('');
   const [storageAvailable, setStorageAvailable] = useState(true);
   const [cloudStatus, setCloudStatus] = useState('checking');
+  const [welcomeDismissed, setWelcomeDismissed] = useState(() => {
+    try { return window.sessionStorage.getItem('surveydraft-ng-welcome-dismissed') === '1'; } catch { return false; }
+  });
+  const dismissWelcome = () => {
+    try { window.sessionStorage.setItem('surveydraft-ng-welcome-dismissed', '1'); } catch { /* private mode */ }
+    setWelcomeDismissed(true);
+  };
   const [cloudUser, setCloudUser] = useState(null);
   const [cloudProjects, setCloudProjects] = useState([]);
   const [cloudSelectedProjectId, setCloudSelectedProjectId] = useState('');
@@ -1568,6 +1576,9 @@ export default function App() {
 
   return (
     <div className="app-shell">
+      {cloudStatus !== 'connected' && cloudStatus !== 'checking' && !welcomeDismissed && (
+        <WelcomeScreen status={cloudStatus} onSignIn={() => window.location.assign(cloudLoginUrl())} onContinue={dismissWelcome} />
+      )}
       <aside className="sidebar">
         <div className="brand">
           <div className="brand-mark">⌖</div>

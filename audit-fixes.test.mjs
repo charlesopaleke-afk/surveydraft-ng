@@ -520,3 +520,13 @@ test('drawing form has no required coordinate fields and plot supports click pla
   const form = source.slice(source.indexOf('className="annotation-coordinates"'), source.indexOf('Line style'));
   assert.doesNotMatch(form, /required/);
 });
+
+test('welcome screen is original, gated on cloud status, dismissible and honest about certification', () => {
+  const welcome = readFileSync(new URL('./WelcomeScreen.jsx', import.meta.url), 'utf8');
+  const app = readFileSync(new URL('./App.jsx', import.meta.url), 'utf8');
+  assert.match(welcome, /licensed surveyor/);
+  assert.match(welcome, /Continue in this browser/);
+  assert.doesNotMatch(welcome, /systemsurveyor|System Surveyor/i);
+  assert.match(app, /<WelcomeScreen /);
+  assert.match(app, /cloudStatus !== 'connected' && cloudStatus !== 'checking' && !welcomeDismissed/);
+});
