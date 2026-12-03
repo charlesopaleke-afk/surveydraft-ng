@@ -110,7 +110,7 @@ test('annotations can be reassigned to any existing unlocked drawing layer', () 
 
 test('custom layer colours are used in screen plots and vector survey plan exports', () => {
   assert.match(app, /drawingLineAppearance\(annotation\.category, layer\)/);
-  assert.match(app, /fill=\{layers\.find\(layer => layer\.id === getAnnotationLayerId/);
+  assert.match(app, /fill=\{layerColor\}/);
   assert.match(plan, /drawingLineAppearance\(annotation\.category, layer\)/);
   assert.match(plan, /layer\?\.color \?\? COLORS\.ink/);
 });
@@ -185,7 +185,7 @@ test('drawing history is capped at fifty states and reset when a project loads',
 
 test('pointer drags are grouped into one undo action', () => {
   assert.ok(app.includes('onAnnotationEditStart?.()'));
-  assert.ok(app.includes("if (drag.type === 'vertex' || drag.type === 'move') onAnnotationEditEnd?.()"));
+  assert.ok(app.includes("if (['vertex', 'move', 'rotate'].includes(drag.type)) onAnnotationEditEnd?.()"));
   assert.ok(app.includes('onAnnotationEditStart={beginAnnotationEdit}'));
   assert.ok(app.includes('onAnnotationEditEnd={endAnnotationEdit}'));
   assert.ok(app.includes('recordHistory: false'));

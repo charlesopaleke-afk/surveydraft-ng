@@ -559,3 +559,45 @@ test('title block wrap never exceeds the line width', () => {
   assert.ok(lines.every(line => line.length <= 30));
   assert.deepEqual(wrapTitleBlockText('', 20), []);
 });
+
+import { normalizeTextSizeMm, normalizeRotationDeg, validateDrawingObjects } from './drawing.mjs';
+
+test('line labels are optional; text labels still need text, size and rotation are validated', () => {
+  const line = createLineAnnotation({ category: 'road', label: '', lineStyle: 'solid', start: { easting: 0, northing: 0 }, end: { easting: 10, northing: 0 } });
+  assert.equal(line.label, '');
+  assert.equal(validateDrawingObjects([line]).valid, true);
+  const poly = createPolylineAnnotation({ category: 'road', lineStyle: 'solid', vertices: [{ easting: 0, northing: 0 }, { easting: 5, northing: 5 }] });
+  assert.equal(validateDrawingObjects([poly]).valid, true);
+  assert.throws(() => createTextAnnotation({ label: '  ', anchor: { easting: 1, northing: 1 } }), TypeError);
+  const label = createTextAnnotation({ label: 'NOTE', anchor: { easting: 1, northing: 1 }, textSizeMm: 3.5, rotationDeg: 270 });
+  assert.equal(label.textSizeMm, 3.5);
+  assert.equal(label.rotationDeg, -90);
+  assert.equal(createTextAnnotation({ label: 'X', anchor: { easting: 1, northing: 1 } }).textSizeMm, 2.1);
+  assert.throws(() => normalizeTextSizeMm(0.2), RangeError);
+  assert.throws(() => normalizeTextSizeMm(99), RangeError);
+  assert.equal(normalizeRotationDeg(540), 180);
+  assert.equal(normalizeRotationDeg(-190), 170);
+  assert.equal(validateDrawingObjects([{ ...label, textSizeMm: 500 }]).valid, false);
+});
+
+test('rotated, sized text annotations reach the SVG and PDF; unrotated text is unchanged', () => {
+  const base = { points: square(100), scale: 1000, includeCoordinateSchedule: false };
+  const mk = extra => createSurveyPlanModel({ ...base, annotations: [createTextAnnotation({ label: 'ROTATED NOTE', anchor: { easting: 20, northing: 20 }, ...extra })] });
+  const rotated = mk({ rotationDeg: 90, textSizeMm: 4 });
+  const cmd = rotated.commands.find(c => c.type === 'text' && c.text === 'ROTATED NOTE');
+  assert.equal(cmd.rotation, 90);
+  assert.ok(Math.abs(cmd.size - 4 * 72 / 25.4) < 1e-9);
+  assert.match(renderSurveyPlanSvg(rotated), /<text [^>]*font-size="4"[^>]*transform="rotate\(-90 [^"]+\)">ROTATED NOTE<\/text>/);
+  const plain = mk({}).commands.find(c => c.type === 'text' && c.text === 'ROTATED NOTE');
+  assert.equal(plain.rotation, undefined);
+  const pdf = new TextDecoder('latin1').decode(buildSurveyPlanPdf(rotated));
+  assert.match(pdf, /0 1 -1 0 [\d.-]+ [\d.-]+ Tm/);
+});
+
+test('drawing editor exposes rotate handle, size and rotation fields and optional line text', () => {
+  const source = readFileSync(new URL('./App.jsx', import.meta.url), 'utf8');
+  assert.match(source, /plot-rotate-handle/);
+  assert.match(source, /Text size \(mm\)/);
+  assert.match(source, /Label \/ annotation text <small>\(optional\)<\/small>/);
+  assert.match(source, /onAnnotationRotate=\{rotateAnnotation\}/);
+});

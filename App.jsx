@@ -21,7 +21,10 @@ import {
   parseDrawingVertices,
   screenPointToDrawingCoordinate,
   translateDrawingObject,
-  defaultDrawingPlacement
+  defaultDrawingPlacement,
+  normalizeTextSizeMm,
+  normalizeRotationDeg,
+  TEXT_SIZE_MM
 } from './drawing.mjs';
 import regularFontUrl from './DejaVuSans.ttf?url';
 import boldFontUrl from './DejaVuSans-Bold.ttf?url';
@@ -85,7 +88,7 @@ function escapeText(value) {
   }[character]));
 }
 
-function Plot({ points, result, annotations = [], layers = [], editable = false, placement = null, onPlacePoint, onAnnotationMove, onAnnotationTranslate, onAnnotationEditStart, onAnnotationEditEnd }) {
+function Plot({ points, result, annotations = [], layers = [], editable = false, placement = null, onPlacePoint, onAnnotationMove, onAnnotationTranslate, onAnnotationRotate, onAnnotationEditStart, onAnnotationEditEnd }) {
   const width = 760;
   const height = 510;
   const pad = 78;
@@ -119,7 +122,7 @@ function Plot({ points, result, annotations = [], layers = [], editable = false,
   const scale = Math.min((width - pad * 2) / spanE, (height - pad * 2) / spanN, 200);
   const centerE = (minE + maxE) / 2;
   const centerN = (minN + maxN) / 2;
-  const view = (dragRef.current?.type === 'vertex' || dragRef.current?.type === 'move') ? dragRef.current.view : { centerE, centerN, scale, zoom, pan };
+  const view = (dragRef.current?.type === 'vertex' || dragRef.current?.type === 'move' || dragRef.current?.type === 'rotate') ? dragRef.current.view : { centerE, centerN, scale, zoom, pan };
   const toScreen = point => ({
     x: width / 2 + view.pan.x + (Number(point.easting) - view.centerE) * view.scale * view.zoom,
     y: height / 2 + view.pan.y - (Number(point.northing) - view.centerN) * view.scale * view.zoom
@@ -161,7 +164,7 @@ function Plot({ points, result, annotations = [], layers = [], editable = false,
   };
 
   const startPan = event => {
-    if (event.button !== 0 || dragRef.current?.type === 'vertex' || dragRef.current?.type === 'move') return;
+    if (event.button !== 0 || ['vertex', 'move', 'rotate'].includes(dragRef.current?.type)) return;
     if (placement) {
       const coordinate = pointerToCoordinate(event, { centerE, centerN, scale, zoom, pan });
       if (coordinate) onPlacePoint?.({
@@ -203,6 +206,14 @@ function Plot({ points, result, annotations = [], layers = [], editable = false,
       onAnnotationTranslate?.(drag.annotationId, dE, dN);
       return;
     }
+    if (drag.type === 'rotate') {
+      const point = pointerToViewBox(event);
+      if (!point) return;
+      let angle = Math.atan2(-(point.y - drag.anchor.y), point.x - drag.anchor.x) * 180 / Math.PI;
+      if (event.shiftKey) angle = Math.round(angle / 15) * 15;
+      onAnnotationRotate?.(drag.annotationId, Math.round(angle * 10) / 10);
+      return;
+    }
     if (drag.type !== 'pan') return;
     const rect = svgRef.current?.getBoundingClientRect();
     if (!rect || !rect.width || !rect.height) return;
@@ -210,6 +221,15 @@ function Plot({ points, result, annotations = [], layers = [], editable = false,
       x: drag.panX + (event.clientX - drag.clientX) * width / rect.width,
       y: drag.panY + (event.clientY - drag.clientY) * height / rect.height
     });
+  };
+
+  const startRotateDrag = (event, annotation, anchorScreen) => {
+    if (!editable || event.button !== 0 || isDrawingObjectLocked(annotation, layers)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    onAnnotationEditStart?.();
+    svgRef.current?.setPointerCapture?.(event.pointerId);
+    dragRef.current = { type: 'rotate', pointerId: event.pointerId, annotationId: annotation.id, anchor: anchorScreen, view: { centerE, centerN, scale, zoom, pan: { ...pan } } };
   };
 
   const startMoveDrag = (event, annotation) => {
@@ -247,7 +267,7 @@ function Plot({ points, result, annotations = [], layers = [], editable = false,
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
     dragRef.current = null;
-    if (drag.type === 'vertex' || drag.type === 'move') onAnnotationEditEnd?.();
+    if (['vertex', 'move', 'rotate'].includes(drag.type)) onAnnotationEditEnd?.();
     try {
       if (svgRef.current?.hasPointerCapture?.(event.pointerId)) {
         svgRef.current.releasePointerCapture(event.pointerId);
@@ -380,12 +400,36 @@ function Plot({ points, result, annotations = [], layers = [], editable = false,
         )}
         {validAnnotations.filter(annotation => annotation.kind === 'label').map(annotation => {
           const point = toScreen(annotation.anchor);
+          const sizePx = 11 * normalizeTextSizeMm(annotation.textSizeMm) / TEXT_SIZE_MM.default;
+          const rotation = normalizeRotationDeg(annotation.rotationDeg);
+          const layerColor = layers.find(layer => layer.id === getAnnotationLayerId(annotation, layers))?.color ?? '#a46a32';
+          const rad = rotation * Math.PI / 180;
+          const handleDistance = Math.max(44, String(annotation.label).length * sizePx * 0.6 + 16);
+          const handle = { x: point.x + handleDistance * Math.cos(rad), y: point.y - handleDistance * Math.sin(rad) };
+          const showRotate = editable && selectedAnnotationId === annotation.id && !isDrawingObjectLocked(annotation, layers) && !placement;
           return <g key={annotation.id}
             style={placement ? { pointerEvents: 'none' } : undefined}
             onPointerDown={editable ? event => startMoveDrag(event, annotation) : undefined}>
-            {editable && <circle cx={point.x} cy={point.y} r="12" fill="transparent" style={{ cursor: isDrawingObjectLocked(annotation, layers) ? 'not-allowed' : 'move' }} />}
+            <g transform={'rotate(' + (-rotation) + ' ' + point.x + ' ' + point.y + ')'}>
+              {editable && <rect x={point.x - 4} y={point.y - sizePx - 2} width={String(annotation.label).length * sizePx * 0.62 + 12} height={sizePx + 8} fill="transparent" style={{ cursor: isDrawingObjectLocked(annotation, layers) ? 'not-allowed' : 'move' }} />}
+              <text x={point.x + 7} y={point.y - 2} className="annotation-label" fontSize={sizePx} fill={layerColor}>{annotation.label}</text>
+            </g>
             <circle cx={point.x} cy={point.y} r="3.5" fill="#a46a32" />
-            <text x={point.x + 7} y={point.y - 7} className="annotation-label" fill={layers.find(layer => layer.id === getAnnotationLayerId(annotation, layers))?.color ?? '#a46a32'}>{annotation.label}</text>
+            {showRotate && <>
+              <line x1={point.x} y1={point.y} x2={handle.x} y2={handle.y} stroke="#a46a32" strokeWidth="1.2" strokeDasharray="3 3" pointerEvents="none" />
+              <circle className="plot-rotate-handle" cx={handle.x} cy={handle.y} r="7" fill="#fff4e3" stroke="#a46a32" strokeWidth="2.2" role="button" tabIndex="0"
+                aria-label={'Rotate label ' + annotation.label} title="Drag to rotate (hold Shift for 15° steps) · arrow keys nudge by 1°"
+                style={{ cursor: 'grab', touchAction: 'none' }}
+                onPointerDown={event => startRotateDrag(event, annotation, point)}
+                onKeyDown={event => {
+                  const step = { ArrowLeft: 1, ArrowDown: 1, ArrowRight: -1, ArrowUp: -1 }[event.key];
+                  if (!step) return;
+                  event.preventDefault();
+                  onAnnotationEditStart?.();
+                  onAnnotationRotate?.(annotation.id, rotation + step);
+                  onAnnotationEditEnd?.();
+                }} />
+            </>}
             {renderHandles(annotation, [{ point: annotation.anchor, index: null, label: 'Drag label ' + annotation.label }])}
           </g>;
         })}
@@ -510,6 +554,8 @@ export default function App() {
   const [endNorthing, setEndNorthing] = useState('');
   const [annotationErrors, setAnnotationErrors] = useState([]);
   const [directEditEnabled, setDirectEditEnabled] = useState(false);
+  const [labelTextSize, setLabelTextSize] = useState(String(TEXT_SIZE_MM.default));
+  const [labelRotation, setLabelRotation] = useState('0');
   const [placing, setPlacing] = useState(false);
   const [pendingPoints, setPendingPoints] = useState([]);
   const [activeProjectId, setActiveProjectId] = useState(null);
@@ -1342,7 +1388,7 @@ export default function App() {
   // Builds a drawing object from explicit points (click-placed or auto-placed).
   const buildDrawingObject = pts => {
     if (placementKind === 'label') {
-      return createTextAnnotation({ label: lineLabel, anchor: pts[0], layerId: annotationLayerId });
+      return createTextAnnotation({ label: lineLabel, anchor: pts[0], layerId: annotationLayerId, textSizeMm: labelTextSize, rotationDeg: labelRotation });
     }
     if (placementKind === 'polyline') {
       const category = lineCategory === 'polyline-road' ? 'road'
@@ -1360,7 +1406,7 @@ export default function App() {
     try {
       const selectedLayer = drawingLayers.find(layer => layer.id === annotationLayerId);
       if (!selectedLayer || selectedLayer.locked) throw new Error('The selected drawing layer is locked. Unlock it or select another layer.');
-      if (isBlank(lineLabel)) throw new Error('Enter label text first.');
+      if (placementKind === 'label' && isBlank(lineLabel)) throw new Error('Enter the text to place first.');
       const object = buildDrawingObject(pts);
       setAnnotationsWithHistory(current => [...current, object]);
       setAnnotationErrors([]);
@@ -1423,6 +1469,14 @@ export default function App() {
   };
   const typedOrAuto = () => [startEasting, startNorthing, endEasting, endNorthing, polylineCoordinates].every(isBlank) ? 'added at the centre of the drawing' : 'added';
 
+  const rotateAnnotation = (id, degrees) => {
+    const existing = annotationsRef.current.find(item => item.id === id);
+    if (!existing || existing.kind !== 'label' || isDrawingObjectLocked(existing, drawingLayers)) return;
+    const rotationDeg = normalizeRotationDeg(degrees);
+    if (rotationDeg === normalizeRotationDeg(existing.rotationDeg)) return;
+    setAnnotationsWithHistory(current => current.map(item => item.id === id ? { ...item, rotationDeg } : item));
+  };
+
   const translateAnnotation = (id, deltaEasting, deltaNorthing) => {
     const existing = annotationsRef.current.find(item => item.id === id);
     if (!existing || isDrawingObjectLocked(existing, drawingLayers)) return;
@@ -1439,6 +1493,7 @@ export default function App() {
     }
     try {
       const parsedVertices = field === 'vertices' ? parseDrawingVertices(value) : null;
+      const parsedFormat = field === 'textSizeMm' ? normalizeTextSizeMm(value) : field === 'rotationDeg' ? normalizeRotationDeg(value) : null;
       if (field === 'layerId') {
         const targetLayer = drawingLayers.find(layer => layer.id === value);
         if (!targetLayer || targetLayer.locked) throw new Error('Choose an existing unlocked layer.');
@@ -1446,6 +1501,8 @@ export default function App() {
       setAnnotationsWithHistory(current => current.map(item => {
         if (item.id !== id) return item;
         if (field === 'label') return { ...item, label: value };
+        if (field === 'textSizeMm') return { ...item, textSizeMm: parsedFormat };
+        if (field === 'rotationDeg') return { ...item, rotationDeg: parsedFormat };
         if (field === 'layerId') return { ...item, layerId: value };
         if (field === 'vertices') return { ...item, vertices: parsedVertices };
         const [part, coordinate] = field.split('.');
@@ -1730,7 +1787,7 @@ export default function App() {
             <section className="workspace-grid drawing-editor-grid">
               <div className="panel drawing-panel">
                 <div className="panel-heading"><div><strong>Coordinate-anchored drawing</strong><small>Contextual geometry is editable independently of parcel field coordinates</small></div><button type="button" className={directEditEnabled ? 'button primary' : 'button secondary'} aria-pressed={directEditEnabled} onClick={() => setDirectEditEnabled(value => !value)}>{directEditEnabled ? 'Finish feature editing' : 'Enable feature editing'}</button><span className="live-pill">{validAnnotationCount} valid objects</span></div>
-                <div className="plot-wrap"><Plot points={points} result={summary} annotations={visibleAnnotations} layers={drawingLayers} editable={directEditEnabled} placement={placing ? { kind: placementKind, pending: pendingPoints } : null} onPlacePoint={placeDrawingPoint} onAnnotationTranslate={translateAnnotation} onAnnotationMove={moveAnnotationVertex} onAnnotationEditStart={beginAnnotationEdit} onAnnotationEditEnd={endAnnotationEdit} /></div>
+                <div className="plot-wrap"><Plot points={points} result={summary} annotations={visibleAnnotations} layers={drawingLayers} editable={directEditEnabled} placement={placing ? { kind: placementKind, pending: pendingPoints } : null} onPlacePoint={placeDrawingPoint} onAnnotationTranslate={translateAnnotation} onAnnotationRotate={rotateAnnotation} onAnnotationMove={moveAnnotationVertex} onAnnotationEditStart={beginAnnotationEdit} onAnnotationEditEnd={endAnnotationEdit} /></div>
                 <div className="plot-footer"><span>Linework is illustrative/contextual unless independently surveyed</span><span>Undo/redo covers drawing objects · Ctrl/Cmd+Z</span></div>
               </div>
               <div className="panel annotation-form-panel">
@@ -1749,9 +1806,13 @@ export default function App() {
                       <option value="text-label">Text label / note</option>
                     </select>
                   </label>
-                  <label>Label / annotation text
-                    <input value={lineLabel} onChange={event => setLineLabel(event.target.value)} placeholder="e.g. EXISTING ROAD" required />
+                  <label>{lineCategory === 'text-label' ? 'Text' : <>Label / annotation text <small>(optional)</small></>}
+                    <input value={lineLabel} onChange={event => setLineLabel(event.target.value)} placeholder={lineCategory === 'text-label' ? 'e.g. FIELD NOTE' : 'e.g. EXISTING ROAD, or leave blank'} required={lineCategory === 'text-label'} />
                   </label>
+                  {lineCategory === 'text-label' && <div className="annotation-coordinates">
+                    <label>Text size (mm)<input type="number" min={TEXT_SIZE_MM.min} max={TEXT_SIZE_MM.max} step="0.1" value={labelTextSize} onChange={event => setLabelTextSize(event.target.value)} /></label>
+                    <label>Rotation (°, counter-clockwise)<input type="number" step="1" value={labelRotation} onChange={event => setLabelRotation(event.target.value)} /></label>
+                  </div>}
                   {lineCategory.startsWith('polyline-') ? (
                     <label>Polyline vertices · optional typed coordinates
                       <textarea rows="5" value={polylineCoordinates} onChange={event => setPolylineCoordinates(event.target.value)} placeholder={'Optional · one Easting,Northing pair per line'} />
@@ -1806,6 +1867,12 @@ export default function App() {
                         <td>{annotation.kind === 'line' && last ? <input disabled={locked} aria-label="Edit annotation end Northing" type="number" value={last.northing} onFocus={beginAnnotationEdit} onBlur={endAnnotationEdit} onChange={event => updateAnnotation(annotation.id, 'end.northing', event.target.value)} /> : last ? finiteCoord(last.northing) : '—'}</td>
                         <td>{locked ? <span title="Layer locked">🔒</span> : <button className="icon-button" aria-label={'Delete annotation ' + annotation.label} onClick={() => removeAnnotation(annotation.id)}>×</button>}</td>
                       </tr>
+                      {annotation.kind === 'label' && <tr className="polyline-edit-row">
+                        <td colSpan="8"><div className="annotation-coordinates">
+                          <label>Text size (mm)<input disabled={locked} type="number" min={TEXT_SIZE_MM.min} max={TEXT_SIZE_MM.max} step="0.1" value={annotation.textSizeMm ?? TEXT_SIZE_MM.default} onFocus={beginAnnotationEdit} onBlur={endAnnotationEdit} onChange={event => updateAnnotation(annotation.id, 'textSizeMm', event.target.value)} /></label>
+                          <label>Rotation (° counter-clockwise, 0–359)<input disabled={locked} type="number" min="0" max="359" step="1" value={(((Number(annotation.rotationDeg) || 0) % 360) + 360) % 360} onFocus={beginAnnotationEdit} onBlur={endAnnotationEdit} onChange={event => updateAnnotation(annotation.id, 'rotationDeg', event.target.value)} /></label>
+                        </div></td>
+                      </tr>}
                       {annotation.kind === 'polyline' && <tr className="polyline-edit-row">
                         <td colSpan="8"><label>Polyline vertices · one Easting,Northing pair per line
                           <textarea disabled={locked} rows="3" defaultValue={annotation.vertices.map(point => point.easting + ',' + point.northing).join('\n')} onFocus={beginAnnotationEdit} onBlur={event => { updateAnnotation(annotation.id, 'vertices', event.target.value); endAnnotationEdit(); }} />

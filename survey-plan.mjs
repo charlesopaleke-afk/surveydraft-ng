@@ -149,9 +149,29 @@ function addText(commands, x, y, text, size = 6, options = {}) {
       type: 'text', x, y, text: String(text), size,
       bold: options.bold === true,
       align: options.align ?? 'left',
-      color: options.color ?? COLORS.ink
+      color: options.color ?? COLORS.ink,
+      ...(Number(options.rotation) ? { rotation: Number(options.rotation) } : {})
     });
   }
+}
+
+const MM_TO_PT = 72 / 25.4;
+function annotationTextSizePt(annotation) {
+  const mm = Number(annotation.textSizeMm);
+  return (Number.isFinite(mm) && mm >= 1 && mm <= 20 ? mm : 2.1) * MM_TO_PT;
+}
+
+// Four page-space corners of a left-aligned text run rotated counter-clockwise about its anchor.
+function rotatedTextBox(anchor, text, sizePt, rotationDeg = 0) {
+  const value = String(text ?? '');
+  if (!value.trim()) return null;
+  const sizeMm = sizePt / MM_TO_PT;
+  const width = Math.max(sizeMm * 0.6, value.length * sizeMm * 0.6);
+  const height = sizeMm;
+  const angle = Number(rotationDeg || 0) * Math.PI / 180;
+  const c = Math.cos(angle), s = Math.sin(angle);
+  const corner = (dx, dy) => ({ x: anchor.x + dx * c - dy * s, y: anchor.y + dx * s + dy * c });
+  return { corners: [corner(0, -height * 0.25), corner(width, -height * 0.25), corner(width, height), corner(0, height)] };
 }
 
 function textBounds(x, y, text, size, align = 'center') {
@@ -339,7 +359,9 @@ export function createSurveyPlanModel({
       pagePoints.slice(1).forEach((point, index) => drawingSegments.push({ start: pagePoints[index], end: point }));
     } else if (annotation.kind === 'label') {
       const anchor = projectToPage(annotation.anchor);
-      drawingSegments.push({ start: anchor, end: anchor });
+      const box = rotatedTextBox(anchor, annotation.label, annotationTextSizePt(annotation), annotation.rotationDeg);
+      if (box) box.corners.forEach((corner, index) => drawingSegments.push({ start: corner, end: box.corners[(index + 1) % 4] }));
+      else drawingSegments.push({ start: anchor, end: anchor });
     }
   });
   fit.reservedAreasClear = !drawingSegments.some(segment =>
@@ -394,7 +416,7 @@ export function createSurveyPlanModel({
     } else if (annotation.kind === 'label') {
       const anchor = projectToPage(annotation.anchor);
       const layer = layers.find(item => item.id === getAnnotationLayerId(annotation, layers));
-      addText(commands, anchor.x, anchor.y, annotation.label, 6, { bold: true, color: layer?.color ?? COLORS.ink });
+      addText(commands, anchor.x, anchor.y, annotation.label, annotationTextSizePt(annotation), { bold: true, color: layer?.color ?? COLORS.ink, rotation: annotation.rotationDeg });
     }
   });
 
@@ -478,10 +500,16 @@ export function createSurveyPlanModel({
         const sizeMm = Number(command.size) * 25.4 / 72;
         const width = Math.max(sizeMm * 0.6, String(command.text).length * sizeMm * 0.58);
         const left = command.align === 'center' ? command.x - width / 2 : command.align === 'right' ? command.x - width : command.x;
+        let bounds = { left, right: left + width, bottom: command.y - sizeMm * 1.25, top: command.y };
+        if (Number(command.rotation)) {
+          const box = rotatedTextBox({ x: command.x, y: command.y }, command.text, Number(command.size), command.rotation);
+          const xs = box.corners.map(point => point.x), ys = box.corners.map(point => point.y);
+          bounds = { left: Math.min(...xs), right: Math.max(...xs), bottom: Math.min(...ys), top: Math.max(...ys) };
+        }
         return {
           id: 'layout-text-' + index,
           label: String(command.text).slice(0, 80),
-          bounds: { left, right: left + width, bottom: command.y - sizeMm * 1.25, top: command.y }
+          bounds
         };
       })
     ],
@@ -535,7 +563,9 @@ export function renderSurveyPlanSvg(model) {
     if (command.type === 'text') {
       const anchor = command.align === 'center' ? 'middle' : command.align === 'right' ? 'end' : 'start';
       const sizeMm = Number(command.size) * 25.4 / 72;
-      return '<text x="' + svgNumber(command.x) + '" y="' + svgNumber(page.height - Number(command.y)) + '" text-anchor="' + anchor + '" font-family="Arial, sans-serif" font-size="' + svgNumber(sizeMm) + '" font-weight="' + (command.bold ? '700' : '400') + '" fill="' + svgAttribute(command.color) + '">' + escapeXml(command.text) + '</text>';
+      const tx = svgNumber(command.x), ty = svgNumber(page.height - Number(command.y));
+      const rotate = Number(command.rotation) ? ' transform="rotate(' + svgNumber(-Number(command.rotation)) + ' ' + tx + ' ' + ty + ')"' : '';
+      return '<text x="' + tx + '" y="' + ty + '" text-anchor="' + anchor + '" font-family="Arial, sans-serif" font-size="' + svgNumber(sizeMm) + '" font-weight="' + (command.bold ? '700' : '400') + '" fill="' + svgAttribute(command.color) + '"' + rotate + '>' + escapeXml(command.text) + '</text>';
     }
     return '';
   }).join('');
@@ -719,10 +749,17 @@ export function buildSurveyPlanPdf(model, options = {}) {
       const run = shapeText(font, item.text, size);
       const safe = run.operand;
       const approximateWidth = run.width;
-      const x = item.align === 'center' ? item.x * mmToPt - approximateWidth / 2
-        : item.align === 'right' ? item.x * mmToPt - approximateWidth : item.x * mmToPt;
+      const shift = item.align === 'center' ? approximateWidth / 2 : item.align === 'right' ? approximateWidth : 0;
       commands.push('BT', '/' + font + ' ' + pdfNumber(size) + ' Tf', pdfColor(item.color));
-      commands.push(pdfNumber(x) + ' ' + pdfNumber(item.y * mmToPt) + ' Td', safe + ' Tj', 'ET');
+      if (Number(item.rotation)) {
+        const angle = Number(item.rotation) * Math.PI / 180;
+        const c = Math.cos(angle), s = Math.sin(angle);
+        // Alignment shift runs along the rotated baseline.
+        const ox = item.x * mmToPt - shift * c, oy = item.y * mmToPt - shift * s;
+        commands.push(pdfNumber(c) + ' ' + pdfNumber(s) + ' ' + pdfNumber(-s) + ' ' + pdfNumber(c) + ' ' + pdfNumber(ox) + ' ' + pdfNumber(oy) + ' Tm', safe + ' Tj', 'ET');
+      } else {
+        commands.push(pdfNumber(item.x * mmToPt - shift) + ' ' + pdfNumber(item.y * mmToPt) + ' Td', safe + ' Tj', 'ET');
+      }
     }
   }
   const encoder = new TextEncoder();

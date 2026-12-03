@@ -126,8 +126,7 @@ export function parseDrawingVertices(input) {
 function validateLineProperties(input) {
   const category = String(input.category ?? 'custom-line');
   if (!LINE_CATEGORIES.has(category)) throw new RangeError('Unsupported line category.');
-  const label = String(input.label ?? '').trim();
-  if (!label) throw new TypeError('A line annotation label is required.');
+  const label = String(input.label ?? '').trim(); // optional for lines and polylines
   const lineStyle = String(input.lineStyle ?? 'solid');
   if (!LINE_STYLES.has(lineStyle)) throw new RangeError('Unsupported line style.');
   return { category, label, lineStyle };
@@ -186,6 +185,27 @@ export function createPolylineAnnotation(input) {
   };
 }
 
+export const TEXT_SIZE_MM = Object.freeze({ min: 1, max: 20, default: 2.1 });
+
+export function normalizeTextSizeMm(value) {
+  if (value === null || value === undefined || String(value).trim() === '') return TEXT_SIZE_MM.default;
+  const size = Number(value);
+  if (!Number.isFinite(size) || size < TEXT_SIZE_MM.min || size > TEXT_SIZE_MM.max) {
+    throw new RangeError('Text size must be between ' + TEXT_SIZE_MM.min + ' and ' + TEXT_SIZE_MM.max + ' mm.');
+  }
+  return size;
+}
+
+// Rotation in degrees, counter-clockwise positive, normalised to (-180, 180].
+export function normalizeRotationDeg(value) {
+  if (value === null || value === undefined || String(value).trim() === '') return 0;
+  const angle = Number(value);
+  if (!Number.isFinite(angle)) throw new TypeError('Rotation must be a number of degrees.');
+  let wrapped = ((angle % 360) + 360) % 360;
+  if (wrapped > 180) wrapped -= 360;
+  return Math.round(wrapped * 100) / 100;
+}
+
 export function createTextAnnotation(input) {
   const label = String(input.label ?? '').trim();
   if (!label) throw new TypeError('A text annotation label is required.');
@@ -198,6 +218,8 @@ export function createTextAnnotation(input) {
       easting: coordinate(input.anchor?.easting, 'Label Easting'),
       northing: coordinate(input.anchor?.northing, 'Label Northing')
     },
+    textSizeMm: normalizeTextSizeMm(input.textSizeMm),
+    rotationDeg: normalizeRotationDeg(input.rotationDeg),
     layerId: String(input.layerId ?? 'notes'),
     createdAt: input.createdAt ?? new Date().toISOString()
   };
@@ -216,12 +238,14 @@ export function validateDrawingObjects(objects) {
     if (!String(object.id ?? '').trim()) errors.push(label + ' is missing an object ID.');
     if (ids.has(object.id)) errors.push('Duplicate drawing object ID: ' + object.id + '.');
     ids.add(object.id);
-    if (!String(object.label ?? '').trim()) errors.push('A drawing annotation has an empty label.');
+    if (object.kind === 'label' && !String(object.label ?? '').trim()) errors.push('A text annotation has no text.');
     if (object.layerId && !/^[a-z0-9_-]{1,80}$/i.test(String(object.layerId))) {
       errors.push(label + ' references an invalid drawing layer ID.');
     }
 
     if (object.kind === 'label') {
+      try { normalizeTextSizeMm(object.textSizeMm); normalizeRotationDeg(object.rotationDeg); }
+      catch (error) { errors.push(label + ': ' + error.message); }
       const coordinates = [object.anchor?.easting, object.anchor?.northing];
       if (coordinates.some(value => value === null || value === undefined || String(value).trim() === '' || !Number.isFinite(Number(value)))) {
         errors.push(label + ' has missing or invalid coordinate values.');
