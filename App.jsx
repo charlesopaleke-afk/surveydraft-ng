@@ -34,6 +34,9 @@ import { createPdfFont } from './pdf-font.mjs';
 import { createSurveyPlanModel, renderSurveyPlanSvg, buildSurveyPlanPdf, describePdfTextLoss, SURVEY_PLAN_TEMPLATES, SURVEY_PAGE_SIZES_MM } from './survey-plan.mjs';
 import { createSheetText, detectSheetTextCollisions } from './sheet-text.mjs';
 import WelcomeScreen from './WelcomeScreen.jsx';
+import { isStandaloneDisplay, isIosDevice, installHint } from './pwa-install.mjs';
+import { buildDxf } from './dxf.mjs';
+import { buildKml } from './kml.mjs';
 import {
   saveProject as saveProjectRaw,
   listProjects,
@@ -639,6 +642,22 @@ export default function App() {
   const [directEditEnabled, setDirectEditEnabled] = useState(false);
   const [labelTextSize, setLabelTextSize] = useState(String(TEXT_SIZE_MM.default));
   const [labelRotation, setLabelRotation] = useState('0');
+  const [installPrompt, setInstallPrompt] = useState(null);
+  const [appInstalled, setAppInstalled] = useState(() => isStandaloneDisplay(window));
+  useEffect(() => {
+    const onPrompt = event => { event.preventDefault(); setInstallPrompt(event); };
+    const onInstalled = () => { setAppInstalled(true); setInstallPrompt(null); };
+    window.addEventListener('beforeinstallprompt', onPrompt);
+    window.addEventListener('appinstalled', onInstalled);
+    return () => { window.removeEventListener('beforeinstallprompt', onPrompt); window.removeEventListener('appinstalled', onInstalled); };
+  }, []);
+  const installApp = async () => {
+    if (!installPrompt) return;
+    installPrompt.prompt();
+    try { await installPrompt.userChoice; } catch { /* dismissed */ }
+    setInstallPrompt(null);
+  };
+  const installInfo = installHint({ installed: appInstalled, canPrompt: Boolean(installPrompt), ios: isIosDevice(navigator) });
   const [selectedParcelIndex, setSelectedParcelIndex] = useState(null);
   const [parcelMoveNotice, setParcelMoveNotice] = useState('');
   const [parcelUndoCount, setParcelUndoCount] = useState(0);
@@ -1517,6 +1536,40 @@ export default function App() {
     try { if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); } catch {}
   };
 
+  const saveTextFile = (text, mime, extension, label) => {
+    const blob = new Blob([text], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = (projectName.trim() || 'survey-plan').replace(/[^a-z0-9-_]+/gi, '-') + '.' + extension;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    setMessage(label);
+  };
+
+  const downloadDxf = () => {
+    try {
+      if (!summary) throw new Error('Valid parcel coordinates are required.');
+      const dxf = buildDxf({ points, annotations, layers: drawingLayers, unit, scale: planScale, crs, crsConfirmed, projectName });
+      saveTextFile(dxf, 'application/dxf', 'dxf', 'DXF exported (AutoCAD R12, 1:1 model space in ' + unit + ', grid coordinates). Open it in AutoCAD, BricsCAD, LibreCAD or QGIS and check scale and units before use. Draft, not a certified plan.');
+    } catch (error) {
+      setMessage('DXF export blocked: ' + error.message);
+    }
+  };
+
+  const downloadKml = () => {
+    try {
+      if (!summary) throw new Error('Valid parcel coordinates are required.');
+      if (!crsConfirmed) throw new Error('Confirm the coordinate reference in the project bar first. KML positions depend on it.');
+      const accepted = window.confirm('KML positions are calculated by treating your Eastings/Northings as WGS 84 / ' + crs + '.\n\nNo datum shift is applied. If your coordinates are on another datum (for example Minna), the KML will be placed in the wrong location on the ground.\n\nExport the KML anyway?');
+      if (!accepted) { setMessage('KML export cancelled.'); return; }
+      const kml = buildKml({ points, annotations, layers: drawingLayers, unit, crs, projectName });
+      saveTextFile(kml, 'application/vnd.google-earth.kml+xml', 'kml', 'KML exported assuming WGS 84 / ' + crs + ' with no datum shift. Verify the location in Google Earth before relying on it. Draft, not a certified plan.');
+    } catch (error) {
+      setMessage('KML export blocked: ' + error.message);
+    }
+  };
+
   const downloadPlanPdf = async () => {
     try {
       if (!planModel || planModel.error) throw new Error(planModel?.error ?? 'Valid parcel coordinates are required.');
@@ -1811,6 +1864,9 @@ export default function App() {
         <button className={'nav-item ' + (activeTab === 'projects' ? 'active' : '')} onClick={() => setActiveTab('projects')}>▣ <span>Saved projects</span></button>
         <button className={'nav-item ' + (activeTab === 'cloud' ? 'active' : '')} onClick={() => setActiveTab('cloud')}>☁ <span>Cloud sync</span></button>
         <div className="sidebar-bottom">
+          {installInfo && (installInfo.kind === 'prompt'
+            ? <button type="button" className="install-button" onClick={installApp}>⤓ {installInfo.text}</button>
+            : <small className="install-hint">{installInfo.text}</small>)}
           <div className="local-status"><span className={'status-dot ' + (cloudStatus === 'connected' ? 'online' : '')} /> {cloudStatus === 'connected' ? 'Cloudflare authenticated' : 'Browser draft session'} <small>{cloudStatus === 'connected' ? (cloudUser?.email ?? 'Signed in') : 'Cloud sync status: ' + cloudStatus}</small></div>
           <div className="sidebar-foot">SurveyDraft NG · Development build</div>
         </div>
@@ -1831,6 +1887,8 @@ export default function App() {
             <button className="button secondary" onClick={() => backupInput.current?.click()}>Restore backup</button>
             <input ref={backupInput} type="file" accept=".json,.surveydraft.json" hidden onChange={restoreProjectBackup} />
             <button className="button secondary" onClick={downloadProjectBackup}>Export backup</button>
+            <button className="button secondary" onClick={downloadDxf} disabled={!summary} title="AutoCAD DXF (R12), 1:1 in project units">Export DXF</button>
+            <button className="button secondary" onClick={downloadKml} disabled={!summary} title="Google Earth KML (WGS 84 UTM zones only)">Export KML</button>
             <button className="button primary" onClick={downloadPlanPdf} disabled={!planModel || !!planModel.error || !planModel.fit?.fits}>Export vector PDF</button>
           </div>
         </header>

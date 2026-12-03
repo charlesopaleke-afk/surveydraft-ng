@@ -243,7 +243,7 @@ test('new unsaved drafts do not auto-save before the user creates a local projec
 
 
 test('Vite copies stable PWA shell files and versions the offline cache per build', () => {
-  assert.match(viteConfig, /flatPwaAssets = \['service-worker\.js', 'manifest\.webmanifest', 'app-icon\.svg'\]/);
+  assert.match(viteConfig, /flatPwaAssets = \[[^\]]*'service-worker\.js'[^\]]*'manifest\.webmanifest'[^\]]*'app-icon\.svg'[^\]]*'icon-192\.png'/);
   assert.match(viteConfig, /copyFileSync\(resolve\(projectRoot, file\), destination\)/);
   assert.match(viteConfig, /createHash\('sha256'\)/);
   assert.match(viteConfig, /createHash\('sha256'\)\.update\(builtHtml\)\.digest\('hex'\)\.slice\(0, 12\)/);

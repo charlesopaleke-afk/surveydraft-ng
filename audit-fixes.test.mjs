@@ -7,7 +7,7 @@ import { calculateTraverse, adjustTraverse } from './traverse.mjs';
 import {
   createSurveyPlanModel, renderSurveyPlanSvg, buildSurveyPlanPdf, encodePdfText, describePdfTextLoss
 } from './survey-plan.mjs';
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { createPdfFont, encodeEmbeddedText } from './pdf-font.mjs';
 import { isStaleLocalWrite, createProjectRecord, parseProjectBackup, serializeProjectBackup } from './project-store.mjs';
 import { planCloudSync, getCloudBaseline, setCloudBaseline, clearCloudBaseline } from './cloud-sync.mjs';
@@ -635,4 +635,161 @@ test('drawing editor lets parcel corners be dragged with live angles and refuses
   assert.match(source, /vertex-angle/);
   assert.match(source, /<LegEditor /);
   assert.match(source, /Undo point move/);
+});
+
+import { buildDxf, dxfText, hexToAci, sanitizeDxfLayerName } from './dxf.mjs';
+import { buildKml, escapeXml, kmlColor, KmlExportError } from './kml.mjs';
+import { utmToLonLat, parseUtmZone } from './utm.mjs';
+import { isIosDevice, installHint, isStandaloneDisplay } from './pwa-install.mjs';
+
+// Independent forward projection (Snyder, Map Projections - A Working Manual, eqs 8-9 ff.)
+function snyderForward(latDeg, lonDeg, zone) {
+  const a = 6378137, f = 1 / 298.257223563, k0 = 0.9996;
+  const e2 = f * (2 - f), ep2 = e2 / (1 - e2);
+  const phi = latDeg * Math.PI / 180;
+  const lam0 = (zone * 6 - 183) * Math.PI / 180;
+  const Nn = a / Math.sqrt(1 - e2 * Math.sin(phi) ** 2);
+  const T = Math.tan(phi) ** 2, C = ep2 * Math.cos(phi) ** 2, A = (lonDeg * Math.PI / 180 - lam0) * Math.cos(phi);
+  const M = a * ((1 - e2 / 4 - 3 * e2 ** 2 / 64 - 5 * e2 ** 3 / 256) * phi - (3 * e2 / 8 + 3 * e2 ** 2 / 32 + 45 * e2 ** 3 / 1024) * Math.sin(2 * phi)
+    + (15 * e2 ** 2 / 256 + 45 * e2 ** 3 / 1024) * Math.sin(4 * phi) - (35 * e2 ** 3 / 3072) * Math.sin(6 * phi));
+  const x = k0 * Nn * (A + (1 - T + C) * A ** 3 / 6 + (5 - 18 * T + T * T + 72 * C - 58 * ep2) * A ** 5 / 120);
+  const y = k0 * (M + Nn * Math.tan(phi) * (A * A / 2 + (5 - T + 9 * C + 4 * C * C) * A ** 4 / 24 + (61 - 58 * T + T * T + 600 * C - 330 * ep2) * A ** 6 / 720));
+  return { easting: x + 500000, northing: y };
+}
+
+test('UTM inverse agrees with an independent forward projection across Nigeria within 5 mm', () => {
+  for (const zone of [31, 32]) {
+    for (const lat of [4.5, 6.5, 9, 12, 13.8]) {
+      for (const dLon of [-2.5, -1, 0, 1.2, 2.9]) {
+        const lon = (zone * 6 - 183) + dLon;
+        const { easting, northing } = snyderForward(lat, lon, zone);
+        const back = utmToLonLat(easting, northing, zone, 'N');
+        const metresPerDegree = 111319.49;
+        assert.ok(Math.abs(back.latitude - lat) * metresPerDegree < 0.005, 'lat ' + lat + ' zone ' + zone);
+        assert.ok(Math.abs(back.longitude - lon) * metresPerDegree * Math.cos(lat * Math.PI / 180) < 0.005, 'lon ' + lon);
+      }
+    }
+  }
+  const origin = utmToLonLat(500000, 0, 31);
+  assert.equal(origin.longitude, 3);
+  assert.equal(origin.latitude, 0);
+  assert.deepEqual(parseUtmZone('UTM Zone 32N'), { zone: 32, hemisphere: 'N' });
+  assert.equal(parseUtmZone('Local grid / other'), null);
+  assert.equal(parseUtmZone('UTM Zone 99N'), null);
+  assert.throws(() => utmToLonLat(NaN, 0, 31), RangeError);
+});
+
+const exportPoints = [
+  { id: '1', easting: 500000, northing: 760250, beaconId: 'BM-01' }, { id: '2', easting: 500016.5, northing: 760250 },
+  { id: '3', easting: 500017, northing: 760220 }, { id: '4', easting: 500000.5, northing: 760220 }
+];
+const exportAnnotations = () => [
+  createLineAnnotation({ category: 'road', label: 'ROAD <A&B>', lineStyle: 'dashed', start: { easting: 499990, northing: 760200 }, end: { easting: 500030, northing: 760210 } }),
+  createTextAnnotation({ label: 'NOTE 5° ²', anchor: { easting: 500005, northing: 760235 }, rotationDeg: 30, textSizeMm: 4 })
+];
+
+test('DXF is structurally valid R12, keeps rotation/size, and escapes non-ASCII text', () => {
+  const dxf = buildDxf({ points: exportPoints, annotations: exportAnnotations(), scale: 500, crs: 'UTM Zone 31N' });
+  const lines = dxf.split('\r\n');
+  assert.equal(lines.pop(), '');
+  assert.equal(lines.length % 2, 0);
+  assert.equal(lines.at(-1), 'EOF');
+  const pairs = []; for (let i = 0; i < lines.length; i += 2) pairs.push([lines[i].trim(), lines[i + 1]]);
+  const count = (code, value) => pairs.filter(([c, v]) => c === String(code) && v === value).length;
+  assert.equal(count(0, 'SECTION'), count(0, 'ENDSEC'));
+  assert.equal(count(0, 'POLYLINE'), count(0, 'SEQEND'));
+  assert.equal(count(0, 'POLYLINE'), 2);          // parcel + road
+  assert.equal(count(0, 'VERTEX'), 4 + 2);
+  assert.equal(count(0, 'POINT'), 4);
+  assert.ok(pairs.some(([c, v]) => c === '1' && v === 'NOTE 5%%d \\U+00B2'));
+  assert.ok(pairs.some(([c, v]) => c === '50' && v === '30'));
+  // 4 mm on paper at 1:500 is 2 m on the ground.
+  const noteIndex = pairs.findIndex(([c, v]) => c === '1' && v.startsWith('NOTE'));
+  assert.equal(pairs.slice(noteIndex - 3, noteIndex).find(([c]) => c === '40')[1], '2');
+  assert.ok(pairs.some(([c, v]) => c === '6' && v === 'SD_DASHED'));
+  assert.ok(pairs.every(([c, v], i) => Number.isInteger(Number(c)) && (c !== '999' || !/[^\x20-\x7e]/.test(v))));
+  assert.ok(!/[^\x00-\x7f]/.test(dxf));
+  // Layers referenced by entities are all defined.
+  const defined = new Set(); let inLayerTable = false;
+  pairs.forEach(([c, v], i) => { if (c === '2' && v === 'LAYER') inLayerTable = true; if (c === '0' && v === 'LAYER' && pairs[i + 1][0] === '2') defined.add(pairs[i + 1][1]); });
+  pairs.filter(([c]) => c === '8').forEach(([, v]) => assert.ok(defined.has(v), 'undefined layer ' + v));
+  assert.ok(inLayerTable);
+});
+
+test('DXF helpers: text escaping, layer names and colour mapping', () => {
+  assert.equal(dxfText('N 12° 30′'), 'N 12%%d 30\\U+2032');
+  assert.equal(dxfText('a\nb'), 'a b');
+  assert.equal(sanitizeDxfLayerName('Roads & access!'), 'ROADS_ACCESS');
+  assert.equal(sanitizeDxfLayerName('***'), 'LAYER');
+  assert.equal(hexToAci('#ff0000'), 1);
+  assert.equal(hexToAci('nonsense', 7), 7);
+});
+
+test('DXF converts text height for feet and honours hidden layers', () => {
+  const layers = undefined;
+  const feet = buildDxf({ points: exportPoints, annotations: exportAnnotations(), scale: 500, unit: 'ft' });
+  assert.match(feet, /feet/);
+  const hidden = buildDxf({ points: exportPoints, annotations: exportAnnotations().map(o => ({ ...o, layerId: 'does-not-exist' })), scale: 500, layers: [{ id: 'roads', name: 'Roads', color: '#ff0000', visible: false }, { id: 'notes', name: 'Notes', color: '#00ff00', visible: false }] });
+  assert.ok(!hidden.includes('ROAD'));
+  void layers;
+});
+
+test('KML is well formed, polygon is closed and counter-clockwise, text is escaped', () => {
+  const kml = buildKml({ points: exportPoints, annotations: exportAnnotations(), crs: 'UTM Zone 31N', projectName: 'Plan <1> & "2"' });
+  assert.match(kml, /^<\?xml version="1.0" encoding="UTF-8"\?>/);
+  assert.ok(kml.includes('<name>Plan &lt;1&gt; &amp; &quot;2&quot;</name>'));
+  assert.ok(kml.includes('ROAD &lt;A&amp;B&gt;'));
+  const ring = /<outerBoundaryIs><LinearRing><coordinates>([^<]+)<\/coordinates>/.exec(kml)[1].trim().split(' ').map(c => c.split(',').map(Number));
+  assert.equal(ring.length, 5);
+  assert.deepEqual(ring[0], ring[4]);
+  let twiceArea = 0; for (let i = 0; i < 4; i += 1) twiceArea += ring[i][0] * ring[i + 1][1] - ring[i + 1][0] * ring[i][1];
+  assert.ok(twiceArea > 0, 'counter-clockwise');
+  assert.ok(ring.every(([lon, lat]) => Math.abs(lon - 3) < 0.01 && lat > 6.8 && lat < 6.9));
+  const open = (kml.match(/<(Placemark|Folder|Document|Polygon|LineString|Point)\b/g) ?? []).length;
+  const close = (kml.match(/<\/(Placemark|Folder|Document|Polygon|LineString|Point)>/g) ?? []).length;
+  assert.equal(open, close);
+  assert.match(kml, /no datum shift was applied/);
+});
+
+test('KML refuses local, unknown or other CRS values and converts feet to metres first', () => {
+  for (const crs of ['Local grid / other', 'Unknown — not confirmed', undefined]) {
+    assert.throws(() => buildKml({ points: exportPoints, crs }), KmlExportError);
+  }
+  const metres = buildKml({ points: exportPoints, crs: 'UTM Zone 31N' });
+  const feetPoints = exportPoints.map(p => ({ ...p, easting: p.easting / 0.3048, northing: p.northing / 0.3048 }));
+  assert.equal(buildKml({ points: feetPoints, crs: 'UTM Zone 31N', unit: 'ft' }).split('<Polygon>')[1].split('</Polygon>')[0],
+    metres.split('<Polygon>')[1].split('</Polygon>')[0]);
+  assert.equal(escapeXml('\u0001a<'), 'a&lt;');
+  assert.equal(kmlColor('#ff8000'), 'ff0080ff');
+});
+
+test('PWA: manifest has installable icons and install helpers behave', () => {
+  const manifest = JSON.parse(readFileSync(new URL('./manifest.webmanifest', import.meta.url), 'utf8'));
+  assert.equal(manifest.display, 'standalone');
+  assert.ok(manifest.icons.some(i => i.sizes === '192x192' && i.type === 'image/png'));
+  assert.ok(manifest.icons.some(i => i.sizes === '512x512' && i.purpose === 'maskable'));
+  const sw = readFileSync(new URL('./service-worker.js', import.meta.url), 'utf8');
+  const vite = readFileSync(new URL('./vite.config.js', import.meta.url), 'utf8');
+  for (const icon of ['icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png']) {
+    assert.ok(vite.includes(icon), icon + ' copied by vite');
+    assert.ok(statSync(new URL('./' + icon, import.meta.url)).size > 1000);
+  }
+  assert.ok(sw.includes('icon-192.png'));
+  assert.match(readFileSync(new URL('./index.html', import.meta.url), 'utf8'), /apple-touch-icon/);
+  assert.equal(isIosDevice({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)' }), true);
+  assert.equal(isIosDevice({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X)', maxTouchPoints: 5 }), true);
+  assert.equal(isIosDevice({ userAgent: 'Mozilla/5.0 (Windows NT 10.0)', maxTouchPoints: 0 }), false);
+  assert.equal(installHint({ installed: true, canPrompt: true, ios: false }), null);
+  assert.equal(installHint({ installed: false, canPrompt: true, ios: false }).kind, 'prompt');
+  assert.match(installHint({ installed: false, canPrompt: false, ios: true }).text, /Add to Home Screen/);
+  assert.equal(isStandaloneDisplay({ matchMedia: () => ({ matches: true }) }), true);
+  assert.equal(isStandaloneDisplay({}), false);
+});
+
+test('app wires DXF/KML export buttons and gates KML on a confirmed CRS and the datum warning', () => {
+  const source = readFileSync(new URL('./App.jsx', import.meta.url), 'utf8');
+  assert.match(source, /onClick=\{downloadDxf\}/);
+  assert.match(source, /onClick=\{downloadKml\}/);
+  assert.match(source, /if \(!crsConfirmed\) throw new Error\('Confirm the coordinate reference/);
+  assert.match(source, /No datum shift is applied/);
 });

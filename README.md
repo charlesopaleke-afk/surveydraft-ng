@@ -214,3 +214,10 @@ npm run build
 ```
 
 The production build command runs the Node.js test suite first and only invokes Vite when the tests pass. `npm run verify` is an alias for the same combined check. The GitHub-linked Cloudflare Workers Build is configured to run `npm run build` and `npx wrangler deploy` on pushes to `main`; the deployed Worker is available on its `workers.dev` subdomain. The older Cloudflare Pages QA preview remains separate and unchanged. The Workers Build API currently reports branch/PR previews disabled. This repository intentionally stays flat, so no nested GitHub Actions workflow directory has been added.
+
+## Exports and installing
+
+- **Vector PDF**: scaled survey-plan draft (see sheet sizes above).
+- **DXF (AutoCAD)**: `dxf.mjs` writes ASCII R12 (AC1009), 1:1 model space in the project's grid units, with layers for the parcel, corner points, labels, leg dimensions and each drawing layer. No CRS or datum transformation is applied; the declared CRS is recorded as a comment only.
+- **KML (Google Earth)**: `kml.mjs` + `utm.mjs` convert Eastings/Northings to longitude/latitude with an inverse UTM projection on WGS 84. This is only offered for `UTM Zone nnN/S` CRS choices and **assumes the coordinates are WGS 84**; no datum shift is applied, so data on another datum (for example Minna) will be misplaced. Local/unknown CRS values are refused and the CRS must be confirmed first.
+- **Install as an app**: the site is a PWA (manifest, PNG and maskable icons, service worker). Chrome/Edge show an in-app Install button when the browser offers it; on iPhone/iPad use Share > Add to Home Screen.

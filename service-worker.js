@@ -3,7 +3,10 @@ const APP_SHELL = [
   './',
   './index.html',
   './manifest.webmanifest',
-  './app-icon.svg'
+  './app-icon.svg',
+  './icon-192.png',
+  './icon-512.png',
+  './apple-touch-icon.png'
 ];
 
 async function precacheApplicationShell() {

@@ -7,7 +7,10 @@ import react from '@vitejs/plugin-react';
 
 const projectRoot = dirname(fileURLToPath(import.meta.url));
 const distDir = resolve(projectRoot, 'dist');
-const flatPwaAssets = ['service-worker.js', 'manifest.webmanifest', 'app-icon.svg'];
+const flatPwaAssets = [
+  'service-worker.js', 'manifest.webmanifest', 'app-icon.svg', 'app-icon-maskable.svg',
+  'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png'
+];
 
 function copyFlatPwaAssets() {
   return {
