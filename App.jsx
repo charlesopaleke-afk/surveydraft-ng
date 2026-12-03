@@ -1536,6 +1536,16 @@ export default function App() {
     try { if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); } catch {}
   };
 
+  const exportMenu = useRef(null);
+  const closeExportMenu = () => { if (exportMenu.current) exportMenu.current.open = false; };
+  useEffect(() => {
+    const onPointerDown = event => {
+      if (exportMenu.current?.open && !exportMenu.current.contains(event.target)) exportMenu.current.open = false;
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, []);
+
   const saveTextFile = (text, mime, extension, label) => {
     const blob = new Blob([text], { type: mime });
     const url = URL.createObjectURL(blob);
@@ -1887,9 +1897,29 @@ export default function App() {
             <button className="button secondary" onClick={() => backupInput.current?.click()}>Restore backup</button>
             <input ref={backupInput} type="file" accept=".json,.surveydraft.json" hidden onChange={restoreProjectBackup} />
             <button className="button secondary" onClick={downloadProjectBackup}>Export backup</button>
-            <button className="button secondary" onClick={downloadDxf} disabled={!summary} title="AutoCAD DXF (R12), 1:1 in project units">Export DXF</button>
-            <button className="button secondary" onClick={downloadKml} disabled={!summary} title="Google Earth KML (WGS 84 UTM zones only)">Export KML</button>
-            <button className="button primary" onClick={downloadPlanPdf} disabled={!planModel || !!planModel.error || !planModel.fit?.fits}>Export vector PDF</button>
+            <details className="export-menu" ref={exportMenu}>
+              <summary className="button primary">Export ▾</summary>
+              <div className="export-panel">
+                <section>
+                  <strong>Vector PDF <small>survey-plan draft</small></strong>
+                  <label>Paper size<select value={pageSize} onChange={event => setPageSize(event.target.value)}>{Object.entries(SURVEY_PAGE_SIZES_MM).map(([key, size]) => <option key={key} value={key}>{key.replace('-landscape', '')} {key.endsWith('-landscape') ? 'landscape' : 'portrait'} · {size.width} × {size.height} mm</option>)}</select></label>
+                  <label>Plot scale<select value={planScale} onChange={event => setPlanScale(event.target.value)}>{['250','500','1000','2000','2500','5000','10000'].map(value => <option key={value} value={value}>1:{value}</option>)}</select></label>
+                  {planModel && !planModel.error && !planModel.fit?.fits && <small className="export-warning">The plan does not fit this sheet at 1:{planScale}. Choose a larger sheet or a smaller scale.</small>}
+                  {planModel?.error && <small className="export-warning">{planModel.error}</small>}
+                  <button type="button" className="button primary" onClick={() => { closeExportMenu(); downloadPlanPdf(); }} disabled={!planModel || !!planModel.error || !planModel.fit?.fits}>Download vector PDF</button>
+                  <small>More PDF options (title block, template, sheet text, offsets) are in Plan layout.</small>
+                </section>
+                <section>
+                  <strong>AutoCAD DXF <small>R12, 1:1 in {unit}</small></strong>
+                  <button type="button" className="button secondary" onClick={() => { closeExportMenu(); downloadDxf(); }} disabled={!summary}>Download DXF</button>
+                </section>
+                <section>
+                  <strong>Google Earth KML <small>WGS 84 UTM only</small></strong>
+                  <button type="button" className="button secondary" onClick={() => { closeExportMenu(); downloadKml(); }} disabled={!summary}>Download KML</button>
+                  <small>Needs a UTM zone as the CRS, confirmed. No datum shift is applied.</small>
+                </section>
+              </div>
+            </details>
           </div>
         </header>
 

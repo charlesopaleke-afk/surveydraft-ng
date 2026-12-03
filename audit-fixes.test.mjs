@@ -788,8 +788,10 @@ test('PWA: manifest has installable icons and install helpers behave', () => {
 
 test('app wires DXF/KML export buttons and gates KML on a confirmed CRS and the datum warning', () => {
   const source = readFileSync(new URL('./App.jsx', import.meta.url), 'utf8');
-  assert.match(source, /onClick=\{downloadDxf\}/);
-  assert.match(source, /onClick=\{downloadKml\}/);
+  assert.match(source, /downloadDxf\(\); \}\}/);
+  assert.match(source, /downloadKml\(\); \}\}/);
+  assert.match(source, /downloadPlanPdf\(\); \}\}/);
+  assert.match(source, /className="export-menu"/);
   assert.match(source, /if \(!crsConfirmed\) throw new Error\('Confirm the coordinate reference/);
   assert.match(source, /No datum shift is applied/);
 });
