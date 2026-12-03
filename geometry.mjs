@@ -387,3 +387,37 @@ export function parseCoordinateCsv(text) {
   if (points.length < 3) errors.push('At least three valid coordinate rows are required to plot a parcel.');
   return { points, errors, delimiter, skippedRowCount };
 }
+
+/**
+ * Interior angle (decimal degrees) at each vertex of a calculatePolygon() result.
+ * Uses the azimuths to the previous and next vertices and the ring orientation, so
+ * the angles of a simple polygon sum to (n - 2) x 180 degrees.
+ */
+export function interiorAngles(result) {
+  const ring = result?.points;
+  if (!Array.isArray(ring) || ring.length < 3) return [];
+  const azimuth = (from, to) => normalizeDegrees(Math.atan2(to.easting - from.easting, to.northing - from.northing) * 180 / Math.PI);
+  return ring.map((current, index) => {
+    const previous = ring[(index + ring.length - 1) % ring.length];
+    const next = ring[(index + 1) % ring.length];
+    const toPrevious = azimuth(current, previous);
+    const toNext = azimuth(current, next);
+    return result.orientation === 'clockwise'
+      ? normalizeDegrees(toPrevious - toNext)
+      : normalizeDegrees(toNext - toPrevious);
+  });
+}
+
+/** Point at a whole-circle azimuth (degrees clockwise from grid north) and distance from a start point. */
+export function pointFromAzimuthDistance(from, azimuthDegrees, distance) {
+  const azimuth = Number(azimuthDegrees);
+  const length = Number(distance);
+  if (!Number.isFinite(azimuth) || !Number.isFinite(length) || length <= 0) {
+    throw new RangeError('Distance must be greater than zero and the azimuth must be a number.');
+  }
+  const radians = azimuth * Math.PI / 180;
+  return {
+    easting: Math.round((Number(from.easting) + length * Math.sin(radians)) * 1e6) / 1e6,
+    northing: Math.round((Number(from.northing) + length * Math.cos(radians)) * 1e6) / 1e6
+  };
+}

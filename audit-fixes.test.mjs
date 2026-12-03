@@ -601,3 +601,38 @@ test('drawing editor exposes rotate handle, size and rotation fields and optiona
   assert.match(source, /Label \/ annotation text <small>\(optional\)<\/small>/);
   assert.match(source, /onAnnotationRotate=\{rotateAnnotation\}/);
 });
+
+import { interiorAngles, pointFromAzimuthDistance, calculatePolygon as calcPoly, calculateSegment } from './geometry.mjs';
+
+test('interior angles sum to (n-2)x180 for clockwise and counter-clockwise rings', () => {
+  const cw = calcPoly([{ id: '1', easting: 0, northing: 0 }, { id: '2', easting: 0, northing: 10 }, { id: '3', easting: 12, northing: 14 }, { id: '4', easting: 10, northing: 0 }]);
+  const ccw = calcPoly([...cw.points].reverse());
+  [cw, ccw].forEach(result => {
+    const angles = interiorAngles(result);
+    assert.equal(angles.length, 4);
+    assert.ok(Math.abs(angles.reduce((a, b) => a + b, 0) - 360) < 1e-9);
+    assert.ok(angles.every(angle => angle > 0 && angle < 180));
+  });
+  const square4 = calcPoly([{ id: '1', easting: 0, northing: 0 }, { id: '2', easting: 0, northing: 10 }, { id: '3', easting: 10, northing: 10 }, { id: '4', easting: 10, northing: 0 }]);
+  interiorAngles(square4).forEach(angle => assert.ok(Math.abs(angle - 90) < 1e-9));
+  interiorAngles(calcPoly([...square4.points].reverse())).forEach(angle => assert.ok(Math.abs(angle - 90) < 1e-9));
+});
+
+test('a leg set by azimuth and distance lands where the segment calculation reads it back', () => {
+  const start = { easting: 500000, northing: 760000 };
+  const end = pointFromAzimuthDistance(start, 123.456, 87.65);
+  const seg = calculateSegment({ id: 'a', ...start }, { id: 'b', ...end });
+  assert.ok(Math.abs(seg.distance - 87.65) < 1e-5);
+  assert.ok(Math.abs(seg.azimuthDegrees - 123.456) < 1e-6);
+  assert.throws(() => pointFromAzimuthDistance(start, 10, 0), RangeError);
+  assert.throws(() => pointFromAzimuthDistance(start, 'x', 5), RangeError);
+});
+
+test('drawing editor lets parcel corners be dragged with live angles and refuses invalid moves', () => {
+  const source = readFileSync(new URL('./App.jsx', import.meta.url), 'utf8');
+  assert.match(source, /onParcelPointMove=\{moveParcelPoint\}/);
+  assert.match(source, /Move refused/);
+  assert.match(source, /vertex-angle/);
+  assert.match(source, /<LegEditor /);
+  assert.match(source, /Undo point move/);
+});

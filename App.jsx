@@ -3,7 +3,9 @@ import {
   calculatePolygon,
   parseCoordinateCsv,
   validateCoordinatePoints,
-  formatDms
+  formatDms,
+  interiorAngles,
+  pointFromAzimuthDistance
 } from './geometry.mjs';
 import { calculateTraverse, adjustTraverse } from './traverse.mjs';
 import {
@@ -88,7 +90,27 @@ function escapeText(value) {
   }[character]));
 }
 
-function Plot({ points, result, annotations = [], layers = [], editable = false, placement = null, onPlacePoint, onAnnotationMove, onAnnotationTranslate, onAnnotationRotate, onAnnotationEditStart, onAnnotationEditEnd }) {
+// Edits one leg of the parcel by distance and whole-circle azimuth. Values are applied on
+// blur / Enter so typing is never fought by the live recalculation.
+function LegEditor({ title, segment, unit, onCommit }) {
+  const [distance, setDistance] = useState(null);
+  const [azimuth, setAzimuth] = useState(null);
+  const commit = () => {
+    if (distance === null && azimuth === null) return;
+    onCommit(azimuth ?? segment.azimuthDegrees, distance ?? segment.distance);
+    setDistance(null);
+    setAzimuth(null);
+  };
+  const onKey = event => { if (event.key === 'Enter') { event.preventDefault(); commit(); } };
+  return <div className="leg-editor">
+    <strong>{title}</strong>
+    <label>Distance ({unit})<input type="number" step="any" min="0" value={distance ?? Number(segment.distance.toFixed(3))} onChange={event => setDistance(event.target.value)} onBlur={commit} onKeyDown={onKey} /></label>
+    <label>Azimuth (°)<input type="number" step="any" value={azimuth ?? Number(segment.azimuthDegrees.toFixed(5))} onChange={event => setAzimuth(event.target.value)} onBlur={commit} onKeyDown={onKey} /></label>
+    <small>{segment.quadrantBearing} · {formatDms(segment.azimuthDegrees, 1).text}</small>
+  </div>;
+}
+
+function Plot({ points, result, annotations = [], layers = [], editable = false, placement = null, onPlacePoint, onAnnotationMove, onAnnotationTranslate, onAnnotationRotate, parcelEditable = false, selectedParcelIndex = null, onParcelSelect, onParcelPointMove, onParcelEditStart, onParcelEditEnd, onAnnotationEditStart, onAnnotationEditEnd }) {
   const width = 760;
   const height = 510;
   const pad = 78;
@@ -122,7 +144,7 @@ function Plot({ points, result, annotations = [], layers = [], editable = false,
   const scale = Math.min((width - pad * 2) / spanE, (height - pad * 2) / spanN, 200);
   const centerE = (minE + maxE) / 2;
   const centerN = (minN + maxN) / 2;
-  const view = (dragRef.current?.type === 'vertex' || dragRef.current?.type === 'move' || dragRef.current?.type === 'rotate') ? dragRef.current.view : { centerE, centerN, scale, zoom, pan };
+  const view = ['vertex', 'move', 'rotate', 'parcel'].includes(dragRef.current?.type) ? dragRef.current.view : { centerE, centerN, scale, zoom, pan };
   const toScreen = point => ({
     x: width / 2 + view.pan.x + (Number(point.easting) - view.centerE) * view.scale * view.zoom,
     y: height / 2 + view.pan.y - (Number(point.northing) - view.centerN) * view.scale * view.zoom
@@ -164,7 +186,7 @@ function Plot({ points, result, annotations = [], layers = [], editable = false,
   };
 
   const startPan = event => {
-    if (event.button !== 0 || ['vertex', 'move', 'rotate'].includes(dragRef.current?.type)) return;
+    if (event.button !== 0 || ['vertex', 'move', 'rotate', 'parcel'].includes(dragRef.current?.type)) return;
     if (placement) {
       const coordinate = pointerToCoordinate(event, { centerE, centerN, scale, zoom, pan });
       if (coordinate) onPlacePoint?.({
@@ -196,6 +218,14 @@ function Plot({ points, result, annotations = [], layers = [], editable = false,
       if (coordinate) onAnnotationMove?.(drag.annotationId, drag.vertexIndex, coordinate);
       return;
     }
+    if (drag.type === 'parcel') {
+      const coordinate = pointerToCoordinate(event, drag.view);
+      if (coordinate) onParcelPointMove?.(drag.index, {
+        easting: Math.round(coordinate.easting * 1000) / 1000,
+        northing: Math.round(coordinate.northing * 1000) / 1000
+      });
+      return;
+    }
     if (drag.type === 'move') {
       const coordinate = pointerToCoordinate(event, drag.view);
       if (!coordinate) return;
@@ -221,6 +251,17 @@ function Plot({ points, result, annotations = [], layers = [], editable = false,
       x: drag.panX + (event.clientX - drag.clientX) * width / rect.width,
       y: drag.panY + (event.clientY - drag.clientY) * height / rect.height
     });
+  };
+
+  const startParcelDrag = (event, index) => {
+    if (placement || event.button !== 0) return;
+    event.stopPropagation();
+    onParcelSelect?.(index);
+    if (!parcelEditable) return;
+    event.preventDefault();
+    onParcelEditStart?.();
+    svgRef.current?.setPointerCapture?.(event.pointerId);
+    dragRef.current = { type: 'parcel', pointerId: event.pointerId, index, view: { centerE, centerN, scale, zoom, pan: { ...pan } } };
   };
 
   const startRotateDrag = (event, annotation, anchorScreen) => {
@@ -268,6 +309,7 @@ function Plot({ points, result, annotations = [], layers = [], editable = false,
     if (!drag || drag.pointerId !== event.pointerId) return;
     dragRef.current = null;
     if (['vertex', 'move', 'rotate'].includes(drag.type)) onAnnotationEditEnd?.();
+    if (drag.type === 'parcel') onParcelEditEnd?.();
     try {
       if (svgRef.current?.hasPointerCapture?.(event.pointerId)) {
         svgRef.current.releasePointerCapture(event.pointerId);
@@ -285,6 +327,8 @@ function Plot({ points, result, annotations = [], layers = [], editable = false,
     setSelectedAnnotationId(null);
   };
   const coords = result?.points.map(toScreen) ?? [];
+  const parcelAngles = result ? interiorAngles(result) : [];
+  const parcelCentre = coords.length ? { x: coords.reduce((sum, p) => sum + p.x, 0) / coords.length, y: coords.reduce((sum, p) => sum + p.y, 0) / coords.length } : { x: 0, y: 0 };
 
   const renderHandles = (annotation, vertices) => {
     if (!editable || selectedAnnotationId !== annotation.id || isDrawingObjectLocked(annotation, layers)) return null;
@@ -386,13 +430,52 @@ function Plot({ points, result, annotations = [], layers = [], editable = false,
             {coords.map((point, index) => {
               const next = coords[(index + 1) % coords.length];
               const segment = result.segments[index];
+              const previous = coords[(index + coords.length - 1) % coords.length];
+              const angle = parcelAngles[index];
+              const selected = parcelEditable && selectedParcelIndex === index;
+              // Angle label sits inside the corner, along the bisector of the two edges.
+              const unit = (from, to) => { const dx = to.x - from.x, dy = to.y - from.y, len = Math.hypot(dx, dy) || 1; return { x: dx / len, y: dy / len }; };
+              const a = unit(point, previous), b = unit(point, next);
+              const bis = { x: a.x + b.x, y: a.y + b.y };
+              const bisLen = Math.hypot(bis.x, bis.y);
+              const inward = bisLen > 1e-6 ? { x: bis.x / bisLen, y: bis.y / bisLen } : { x: -a.y, y: a.x };
+              const angleAt = { x: point.x + inward.x * 30, y: point.y + inward.y * 30 };
+              // Bearing label sits just outside the edge (away from the parcel centre) so it never sits on the line.
+              const midX = (point.x + next.x) / 2, midY = (point.y + next.y) / 2;
+              let nx = -(next.y - point.y), ny = next.x - point.x;
+              const nLen = Math.hypot(nx, ny) || 1; nx /= nLen; ny /= nLen;
+              if ((midX - parcelCentre.x) * nx + (midY - parcelCentre.y) * ny < 0) { nx = -nx; ny = -ny; }
+              const bearingAt = Math.abs(nx) > 0.6
+                ? { x: midX + nx * 8, y: midY + 3, anchor: nx > 0 ? 'start' : 'end' }
+                : { x: midX, y: midY + 15, anchor: 'middle' }; // distance label sits above the edge, bearing below
               return (
-                <g key={result.points[index].id}>
-                  <circle cx={point.x} cy={point.y} r="5" fill="#1f7650" stroke="#fff" strokeWidth="2" />
-                  <text x={point.x + 10} y={point.y - 10} className="point-label">P{result.points[index].id}</text>
-                  <text x={(point.x + next.x) / 2} y={(point.y + next.y) / 2 - 9} className="segment-label">
+                <g key={result.points[index].id + '-' + index}>
+                  {parcelEditable && <circle cx={point.x} cy={point.y} r="13" fill="transparent" style={{ cursor: 'grab' }}
+                    onPointerDown={event => startParcelDrag(event, index)} role="button" tabIndex="0"
+                    aria-label={'Drag point ' + result.points[index].id + ' of the parcel'}
+                    onKeyDown={event => {
+                      const offsets = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
+                      const offset = offsets[event.key];
+                      if (!offset) return;
+                      event.preventDefault();
+                      onParcelSelect?.(index);
+                      const step = 1 / (view.scale * view.zoom);
+                      onParcelEditStart?.();
+                      onParcelPointMove?.(index, {
+                        easting: Math.round((Number(result.points[index].easting) + offset[0] * step) * 1000) / 1000,
+                        northing: Math.round((Number(result.points[index].northing) + offset[1] * step) * 1000) / 1000
+                      });
+                      onParcelEditEnd?.();
+                    }} />}
+                  <circle cx={point.x} cy={point.y} r={selected ? 7 : 5} fill={selected ? '#f2c14e' : '#1f7650'} stroke={selected ? '#7a5410' : '#fff'} strokeWidth="2" pointerEvents="none" />
+                  <text x={point.x + 10} y={point.y - 10} className="point-label" pointerEvents="none">P{result.points[index].id}</text>
+                  <text x={(point.x + next.x) / 2} y={(point.y + next.y) / 2 - 9} className="segment-label" pointerEvents="none">
                     {fmt(segment.distance, 2)} m
                   </text>
+                  {parcelEditable && <>
+                    <text x={bearingAt.x} y={bearingAt.y} className="segment-bearing" textAnchor={bearingAt.anchor} pointerEvents="none">{segment.quadrantBearing}</text>
+                    <text x={angleAt.x} y={angleAt.y + 3} className="vertex-angle" textAnchor="middle" pointerEvents="none">{formatDms(angle, 0).text}</text>
+                  </>}
                 </g>
               );
             })}
@@ -556,6 +639,12 @@ export default function App() {
   const [directEditEnabled, setDirectEditEnabled] = useState(false);
   const [labelTextSize, setLabelTextSize] = useState(String(TEXT_SIZE_MM.default));
   const [labelRotation, setLabelRotation] = useState('0');
+  const [selectedParcelIndex, setSelectedParcelIndex] = useState(null);
+  const [parcelMoveNotice, setParcelMoveNotice] = useState('');
+  const [parcelUndoCount, setParcelUndoCount] = useState(0);
+  const pointsRef = useRef([]);
+  const parcelUndoRef = useRef([]);
+  const parcelGestureRef = useRef(null);
   const [placing, setPlacing] = useState(false);
   const [pendingPoints, setPendingPoints] = useState([]);
   const [activeProjectId, setActiveProjectId] = useState(null);
@@ -675,6 +764,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleDrawingHistoryShortcut);
   }, [activeTab]);
 
+  pointsRef.current = points;
   const validation = useMemo(() => validateCoordinatePoints(points), [points]);
   const polygonResult = useMemo(() => {
     if (!validation.valid) return null;
@@ -684,6 +774,75 @@ export default function App() {
       return null;
     }
   }, [points, unit, validation.valid]);
+
+  const beginParcelEdit = () => {
+    if (parcelGestureRef.current === null) parcelGestureRef.current = pointsRef.current;
+  };
+  const endParcelEdit = () => {
+    const before = parcelGestureRef.current;
+    parcelGestureRef.current = null;
+    if (before && before !== pointsRef.current) {
+      parcelUndoRef.current = [...parcelUndoRef.current, before].slice(-50);
+      setParcelUndoCount(parcelUndoRef.current.length);
+    }
+  };
+  const undoParcelEdit = () => {
+    const previous = parcelUndoRef.current[parcelUndoRef.current.length - 1];
+    if (!previous) return;
+    parcelUndoRef.current = parcelUndoRef.current.slice(0, -1);
+    setParcelUndoCount(parcelUndoRef.current.length);
+    pointsRef.current = previous;
+    setPoints(previous);
+    setParcelMoveNotice('');
+  };
+
+  // Moves one parcel corner. A move that would make the boundary invalid (for example
+  // self-intersecting or zero-area) is refused and the corner stays at its last valid place.
+  const moveParcelPoint = (index, coordinate) => {
+    const current = pointsRef.current;
+    const target = current[index];
+    const easting = Number(coordinate?.easting);
+    const northing = Number(coordinate?.northing);
+    if (!target || !Number.isFinite(easting) || !Number.isFinite(northing)) return false;
+    if (Number(target.easting) === easting && Number(target.northing) === northing) return true;
+    const candidate = current.map((point, pointIndex) => pointIndex === index ? { ...point, easting, northing } : point);
+    const check = validateCoordinatePoints(candidate);
+    if (!check.valid) {
+      setParcelMoveNotice('Move refused: ' + check.errors[0]);
+      return false;
+    }
+    try { calculatePolygon(candidate, { unit }); } catch (error) {
+      setParcelMoveNotice('Move refused: ' + error.message);
+      return false;
+    }
+    pointsRef.current = candidate;
+    setPoints(candidate);
+    setParcelMoveNotice('');
+    return true;
+  };
+
+  // Sets a leg by azimuth and distance from its start corner; the leg's end corner moves.
+  const setParcelLeg = (legIndex, azimuthDegrees, distance) => {
+    try {
+      const ring = summary?.points;
+      if (!ring) return;
+      const endIndex = (legIndex + 1) % ring.length;
+      const end = pointFromAzimuthDistance(ring[legIndex], azimuthDegrees, distance);
+      beginParcelEdit();
+      moveParcelPoint(endIndex, end);
+      endParcelEdit();
+    } catch (error) {
+      setParcelMoveNotice(error.message);
+    }
+  };
+
+  const setParcelCoordinate = (index, field, value) => {
+    const target = pointsRef.current[index];
+    if (!target || String(value).trim() === '') return;
+    beginParcelEdit();
+    moveParcelPoint(index, { easting: target.easting, northing: target.northing, [field]: Number(value) });
+    endParcelEdit();
+  };
 
   const updatePoint = (index, field, value) => {
     setPoints(current => current.map((point, pointIndex) =>
@@ -1787,8 +1946,30 @@ export default function App() {
             <section className="workspace-grid drawing-editor-grid">
               <div className="panel drawing-panel">
                 <div className="panel-heading"><div><strong>Coordinate-anchored drawing</strong><small>Contextual geometry is editable independently of parcel field coordinates</small></div><button type="button" className={directEditEnabled ? 'button primary' : 'button secondary'} aria-pressed={directEditEnabled} onClick={() => setDirectEditEnabled(value => !value)}>{directEditEnabled ? 'Finish feature editing' : 'Enable feature editing'}</button><span className="live-pill">{validAnnotationCount} valid objects</span></div>
-                <div className="plot-wrap"><Plot points={points} result={summary} annotations={visibleAnnotations} layers={drawingLayers} editable={directEditEnabled} placement={placing ? { kind: placementKind, pending: pendingPoints } : null} onPlacePoint={placeDrawingPoint} onAnnotationTranslate={translateAnnotation} onAnnotationRotate={rotateAnnotation} onAnnotationMove={moveAnnotationVertex} onAnnotationEditStart={beginAnnotationEdit} onAnnotationEditEnd={endAnnotationEdit} /></div>
-                <div className="plot-footer"><span>Linework is illustrative/contextual unless independently surveyed</span><span>Undo/redo covers drawing objects · Ctrl/Cmd+Z</span></div>
+                <div className="plot-wrap"><Plot points={points} result={summary} annotations={visibleAnnotations} layers={drawingLayers} parcelEditable={directEditEnabled && !placing} selectedParcelIndex={selectedParcelIndex} onParcelSelect={setSelectedParcelIndex} onParcelPointMove={moveParcelPoint} onParcelEditStart={beginParcelEdit} onParcelEditEnd={endParcelEdit} editable={directEditEnabled} placement={placing ? { kind: placementKind, pending: pendingPoints } : null} onPlacePoint={placeDrawingPoint} onAnnotationTranslate={translateAnnotation} onAnnotationRotate={rotateAnnotation} onAnnotationMove={moveAnnotationVertex} onAnnotationEditStart={beginAnnotationEdit} onAnnotationEditEnd={endAnnotationEdit} /></div>
+                {summary && directEditEnabled && (() => {
+                  const n = summary.points.length;
+                  const index = selectedParcelIndex !== null && selectedParcelIndex < n ? selectedParcelIndex : null;
+                  const angles = interiorAngles(summary);
+                  return <div className="parcel-edit-panel">
+                    <div className="parcel-edit-head">
+                      <strong>{index === null ? 'Parcel corners' : 'Point P' + summary.points[index].id}</strong>
+                      <span>{index === null ? 'Click a corner on the drawing, then drag it, or use the arrow keys. Distances, bearings, angles, area and the tables update as you move.' : 'Interior angle ' + formatDms(angles[index], 1).text}</span>
+                      <button type="button" className="button secondary" disabled={!parcelUndoCount} onClick={undoParcelEdit}>Undo point move{parcelUndoCount ? ' (' + parcelUndoCount + ')' : ''}</button>
+                    </div>
+                    {index !== null && <div className="parcel-edit-grid">
+                      <label>Easting<input key={'e' + index + summary.points[index].easting} type="number" step="any" defaultValue={summary.points[index].easting} onBlur={event => setParcelCoordinate(index, 'easting', event.target.value)} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }} /></label>
+                      <label>Northing<input key={'n' + index + summary.points[index].northing} type="number" step="any" defaultValue={summary.points[index].northing} onBlur={event => setParcelCoordinate(index, 'northing', event.target.value)} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }} /></label>
+                      <LegEditor key={'in' + index} title={'Incoming leg P' + summary.segments[(index + n - 1) % n].fromId + ' → P' + summary.points[index].id} segment={summary.segments[(index + n - 1) % n]} unit={unit}
+                        onCommit={(azimuth, distance) => setParcelLeg((index + n - 1) % n, azimuth, distance)} />
+                      <LegEditor key={'out' + index} title={'Outgoing leg P' + summary.points[index].id + ' → P' + summary.segments[index].toId} segment={summary.segments[index]} unit={unit}
+                        onCommit={(azimuth, distance) => setParcelLeg(index, azimuth, distance)} />
+                    </div>}
+                    {index !== null && <small className="subtle-text">Editing a leg's distance or azimuth keeps its start corner and moves its end corner.</small>}
+                    {parcelMoveNotice && <p className="error-text">{parcelMoveNotice}</p>}
+                  </div>;
+                })()}
+                <div className="plot-footer"><span>Linework is illustrative/contextual unless independently surveyed</span><span>Undo/redo covers drawing objects · Ctrl/Cmd+Z · parcel corners have their own Undo point move</span></div>
               </div>
               <div className="panel annotation-form-panel">
                 <div className="panel-heading"><div><strong>Add drawing object</strong><small>Place on the drawing, or add and drag into position · coordinates optional</small></div></div>
