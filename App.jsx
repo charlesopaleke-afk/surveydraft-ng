@@ -19,7 +19,9 @@ import {
   getVisibleDrawingObjects,
   isDrawingObjectLocked,
   parseDrawingVertices,
-  screenPointToDrawingCoordinate
+  screenPointToDrawingCoordinate,
+  translateDrawingObject,
+  defaultDrawingPlacement
 } from './drawing.mjs';
 import regularFontUrl from './DejaVuSans.ttf?url';
 import boldFontUrl from './DejaVuSans-Bold.ttf?url';
@@ -82,7 +84,7 @@ function escapeText(value) {
   }[character]));
 }
 
-function Plot({ points, result, annotations = [], layers = [], editable = false, onAnnotationMove, onAnnotationEditStart, onAnnotationEditEnd }) {
+function Plot({ points, result, annotations = [], layers = [], editable = false, placement = null, onPlacePoint, onAnnotationMove, onAnnotationTranslate, onAnnotationEditStart, onAnnotationEditEnd }) {
   const width = 760;
   const height = 510;
   const pad = 78;
@@ -91,11 +93,12 @@ function Plot({ points, result, annotations = [], layers = [], editable = false,
   const [selectedAnnotationId, setSelectedAnnotationId] = useState(null);
   const dragRef = useRef(null);
   const svgRef = useRef(null);
+  const [hoverPoint, setHoverPoint] = useState(null);
   const validAnnotations = annotations.filter(annotation =>
     validateDrawingObjects([annotation]).valid
   );
 
-  if ((!result || result.points.length < 3) && validAnnotations.length === 0) {
+  if ((!result || result.points.length < 3) && validAnnotations.length === 0 && !placement) {
     return <div className="plot-empty">Add valid parcel coordinates or drawing annotations to see the drawing.</div>;
   }
 
@@ -103,25 +106,69 @@ function Plot({ points, result, annotations = [], layers = [], editable = false,
     ...(result?.points ?? []),
     ...getDrawingCoordinates(validAnnotations)
   ];
-  if (!coordinateList.length) return <div className="plot-empty">No drawable coordinates found.</div>;
+  if (!coordinateList.length && !placement) return <div className="plot-empty">No drawable coordinates found.</div>;
 
-  const minE = Math.min(...coordinateList.map(point => Number(point.easting)));
-  const maxE = Math.max(...coordinateList.map(point => Number(point.easting)));
-  const minN = Math.min(...coordinateList.map(point => Number(point.northing)));
-  const maxN = Math.max(...coordinateList.map(point => Number(point.northing)));
+  const emptyView = coordinateList.length === 0;
+  const minE = emptyView ? -50 : Math.min(...coordinateList.map(point => Number(point.easting)));
+  const maxE = emptyView ? 50 : Math.max(...coordinateList.map(point => Number(point.easting)));
+  const minN = emptyView ? -33 : Math.min(...coordinateList.map(point => Number(point.northing)));
+  const maxN = emptyView ? 33 : Math.max(...coordinateList.map(point => Number(point.northing)));
   const spanE = Math.max(maxE - minE, 0.001);
   const spanN = Math.max(maxN - minN, 0.001);
-  const scale = Math.min((width - pad * 2) / spanE, (height - pad * 2) / spanN);
+  const scale = Math.min((width - pad * 2) / spanE, (height - pad * 2) / spanN, 200);
   const centerE = (minE + maxE) / 2;
   const centerN = (minN + maxN) / 2;
-  const view = dragRef.current?.type === 'vertex' ? dragRef.current.view : { centerE, centerN, scale, zoom, pan };
+  const view = (dragRef.current?.type === 'vertex' || dragRef.current?.type === 'move') ? dragRef.current.view : { centerE, centerN, scale, zoom, pan };
   const toScreen = point => ({
     x: width / 2 + view.pan.x + (Number(point.easting) - view.centerE) * view.scale * view.zoom,
     y: height / 2 + view.pan.y - (Number(point.northing) - view.centerN) * view.scale * view.zoom
   });
 
+  const pointerToViewBox = event => {
+    const svg = svgRef.current;
+    const rect = svg?.getBoundingClientRect();
+    if (!rect || !rect.width || !rect.height) return null;
+    try {
+      const matrix = svg.getScreenCTM?.();
+      if (matrix && svg.createSVGPoint) {
+        const browserPoint = svg.createSVGPoint();
+        browserPoint.x = event.clientX;
+        browserPoint.y = event.clientY;
+        const localPoint = browserPoint.matrixTransform(matrix.inverse());
+        return { x: localPoint.x, y: localPoint.y };
+      }
+    } catch {
+      // Use the proportional viewBox fallback below if SVG matrix conversion is unavailable.
+    }
+    return {
+      x: (event.clientX - rect.left) * width / rect.width,
+      y: (event.clientY - rect.top) * height / rect.height
+    };
+  };
+
+  const pointerToCoordinate = (event, v) => {
+    const viewBoxPoint = pointerToViewBox(event);
+    if (!viewBoxPoint) return null;
+    try {
+      return screenPointToDrawingCoordinate(viewBoxPoint, {
+        width, height, centerE: v.centerE, centerN: v.centerN, scale: v.scale, zoom: v.zoom, pan: v.pan
+      });
+    } catch {
+      // Ignore transient pointer coordinates outside a valid SVG view.
+      return null;
+    }
+  };
+
   const startPan = event => {
-    if (event.button !== 0 || dragRef.current?.type === 'vertex') return;
+    if (event.button !== 0 || dragRef.current?.type === 'vertex' || dragRef.current?.type === 'move') return;
+    if (placement) {
+      const coordinate = pointerToCoordinate(event, { centerE, centerN, scale, zoom, pan });
+      if (coordinate) onPlacePoint?.({
+        easting: Math.round(coordinate.easting * 1000) / 1000,
+        northing: Math.round(coordinate.northing * 1000) / 1000
+      });
+      return;
+    }
     event.currentTarget.setPointerCapture?.(event.pointerId);
     dragRef.current = {
       type: 'pan',
@@ -135,43 +182,24 @@ function Plot({ points, result, annotations = [], layers = [], editable = false,
 
   const movePan = event => {
     const drag = dragRef.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (!drag) {
+      if (placement) setHoverPoint(pointerToViewBox(event));
+      return;
+    }
+    if (drag.pointerId !== event.pointerId) return;
     if (drag.type === 'vertex') {
-      const svg = svgRef.current;
-      const rect = svg?.getBoundingClientRect();
-      if (!rect || !rect.width || !rect.height) return;
-      let viewBoxPoint = null;
-      try {
-        const matrix = svg.getScreenCTM?.();
-        if (matrix && svg.createSVGPoint) {
-          const browserPoint = svg.createSVGPoint();
-          browserPoint.x = event.clientX;
-          browserPoint.y = event.clientY;
-          const localPoint = browserPoint.matrixTransform(matrix.inverse());
-          viewBoxPoint = { x: localPoint.x, y: localPoint.y };
-        }
-      } catch {
-        // Use the proportional viewBox fallback below if SVG matrix conversion is unavailable.
-      }
-      if (!viewBoxPoint) {
-        viewBoxPoint = {
-          x: (event.clientX - rect.left) * width / rect.width,
-          y: (event.clientY - rect.top) * height / rect.height
-        };
-      }
-      try {
-        const coordinate = screenPointToDrawingCoordinate(viewBoxPoint, {
-          width, height,
-          centerE: drag.view.centerE,
-          centerN: drag.view.centerN,
-          scale: drag.view.scale,
-          zoom: drag.view.zoom,
-          pan: drag.view.pan
-        });
-        onAnnotationMove?.(drag.annotationId, drag.vertexIndex, coordinate);
-      } catch {
-        // Ignore transient pointer coordinates outside a valid SVG view.
-      }
+      const coordinate = pointerToCoordinate(event, drag.view);
+      if (coordinate) onAnnotationMove?.(drag.annotationId, drag.vertexIndex, coordinate);
+      return;
+    }
+    if (drag.type === 'move') {
+      const coordinate = pointerToCoordinate(event, drag.view);
+      if (!coordinate) return;
+      const dE = coordinate.easting - drag.last.easting;
+      const dN = coordinate.northing - drag.last.northing;
+      if (dE === 0 && dN === 0) return;
+      drag.last = coordinate;
+      onAnnotationTranslate?.(drag.annotationId, dE, dN);
       return;
     }
     if (drag.type !== 'pan') return;
@@ -181,6 +209,20 @@ function Plot({ points, result, annotations = [], layers = [], editable = false,
       x: drag.panX + (event.clientX - drag.clientX) * width / rect.width,
       y: drag.panY + (event.clientY - drag.clientY) * height / rect.height
     });
+  };
+
+  const startMoveDrag = (event, annotation) => {
+    if (placement) return;
+    event.stopPropagation();
+    setSelectedAnnotationId(annotation.id);
+    if (!editable || event.button !== 0 || isDrawingObjectLocked(annotation, layers)) return;
+    const v = { centerE, centerN, scale, zoom, pan: { ...pan } };
+    const start = pointerToCoordinate(event, v);
+    if (!start) return;
+    event.preventDefault();
+    onAnnotationEditStart?.();
+    svgRef.current?.setPointerCapture?.(event.pointerId);
+    dragRef.current = { type: 'move', pointerId: event.pointerId, annotationId: annotation.id, last: start, view: v };
   };
 
   const startVertexDrag = (event, annotation, vertexIndex) => {
@@ -204,7 +246,7 @@ function Plot({ points, result, annotations = [], layers = [], editable = false,
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
     dragRef.current = null;
-    if (drag.type === 'vertex') onAnnotationEditEnd?.();
+    if (drag.type === 'vertex' || drag.type === 'move') onAnnotationEditEnd?.();
     try {
       if (svgRef.current?.hasPointerCapture?.(event.pointerId)) {
         svgRef.current.releasePointerCapture(event.pointerId);
@@ -268,11 +310,12 @@ function Plot({ points, result, annotations = [], layers = [], editable = false,
         <span aria-live="polite">{Math.round(zoom * 100)}%</span>
         <button type="button" className="button secondary" onClick={zoomIn} aria-label="Zoom in" disabled={zoom >= 8}>+</button>
         <button type="button" className="button secondary" onClick={fitDrawing}>Fit drawing</button>
-        <small>{editable ? 'Select a feature; drag its handles to edit coordinates' : 'Drag to pan · view only'}</small>
+        <small>{placement ? 'Click on the drawing to place points' : editable ? 'Drag a feature to move it; select it to drag its end handles' : 'Drag to pan · view only'}</small>
       </div>
       <svg ref={svgRef} className="plot-svg" viewBox={'0 0 ' + width + ' ' + height} role="img" aria-label="Survey drawing with parcel and coordinate-anchored annotations"
         onPointerDown={startPan} onPointerMove={movePan} onPointerUp={endPointer} onPointerCancel={endPointer}
-        style={{ touchAction: 'none', cursor: dragRef.current ? (dragRef.current.type === 'vertex' ? 'crosshair' : 'grabbing') : 'grab' }}>
+        onPointerLeave={() => setHoverPoint(null)}
+        style={{ touchAction: 'none', cursor: placement ? 'crosshair' : dragRef.current ? (dragRef.current.type === 'vertex' ? 'crosshair' : 'grabbing') : 'grab' }}>
         <defs>
           <pattern id="plot-grid" width="28" height="28" patternUnits="userSpaceOnUse">
             <path d="M 28 0 L 0 0 0 28" fill="none" stroke="#e8eef0" strokeWidth="1" />
@@ -298,8 +341,8 @@ function Plot({ points, result, annotations = [], layers = [], editable = false,
               ];
           return (
             <g key={annotation.id} className={editable ? 'plot-annotation editable' : 'plot-annotation'}
-              onPointerDown={editable ? event => { event.stopPropagation(); setSelectedAnnotationId(annotation.id); } : undefined}
-              onClick={editable ? () => setSelectedAnnotationId(annotation.id) : undefined}>
+              style={placement ? { pointerEvents: 'none' } : undefined}
+              onPointerDown={editable ? event => startMoveDrag(event, annotation) : undefined}>
               {annotation.kind === 'polyline'
                 ? <polyline points={screenPoints.map(point => point.x + ',' + point.y).join(' ')}
                     fill="none" stroke={style.color} strokeWidth={style.width + (selectedAnnotationId === annotation.id && editable ? 2 : 0)}
@@ -307,6 +350,9 @@ function Plot({ points, result, annotations = [], layers = [], editable = false,
                 : <line x1={first.x} y1={first.y} x2={last.x} y2={last.y}
                     stroke={style.color} strokeWidth={style.width + (selectedAnnotationId === annotation.id && editable ? 2 : 0)}
                     strokeDasharray={dash} strokeLinecap="round" />}
+              {editable && <polyline points={screenPoints.map(point => point.x + ',' + point.y).join(' ')}
+                fill="none" stroke="transparent" strokeWidth="16" strokeLinecap="round" strokeLinejoin="round"
+                style={{ cursor: isDrawingObjectLocked(annotation, layers) ? 'not-allowed' : 'move', pointerEvents: 'stroke' }} />}
               <text x={middle.x} y={middle.y - 8} textAnchor="middle" className="annotation-label">{annotation.label}</text>
               {renderHandles(annotation, vertices)}
             </g>
@@ -334,12 +380,23 @@ function Plot({ points, result, annotations = [], layers = [], editable = false,
         {validAnnotations.filter(annotation => annotation.kind === 'label').map(annotation => {
           const point = toScreen(annotation.anchor);
           return <g key={annotation.id}
-            onPointerDown={editable ? event => { event.stopPropagation(); setSelectedAnnotationId(annotation.id); } : undefined}>
+            style={placement ? { pointerEvents: 'none' } : undefined}
+            onPointerDown={editable ? event => startMoveDrag(event, annotation) : undefined}>
+            {editable && <circle cx={point.x} cy={point.y} r="12" fill="transparent" style={{ cursor: isDrawingObjectLocked(annotation, layers) ? 'not-allowed' : 'move' }} />}
             <circle cx={point.x} cy={point.y} r="3.5" fill="#a46a32" />
             <text x={point.x + 7} y={point.y - 7} className="annotation-label" fill={layers.find(layer => layer.id === getAnnotationLayerId(annotation, layers))?.color ?? '#a46a32'}>{annotation.label}</text>
             {renderHandles(annotation, [{ point: annotation.anchor, index: null, label: 'Drag label ' + annotation.label }])}
           </g>;
         })}
+        {placement && (() => {
+          const placed = placement.pending.map(toScreen);
+          const trail = hoverPoint ? [...placed, hoverPoint] : placed;
+          return <g className="plot-placement-preview" pointerEvents="none">
+            {trail.length > 1 && <polyline points={trail.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke="#c0701f" strokeWidth="2.5" strokeDasharray="6 4" strokeLinecap="round" strokeLinejoin="round" />}
+            {placed.map((point, index) => <circle key={index} cx={point.x} cy={point.y} r="5" fill="#fff" stroke="#c0701f" strokeWidth="2.5" />)}
+            {hoverPoint && <circle cx={hoverPoint.x} cy={hoverPoint.y} r="4" fill="#c0701f" opacity="0.7" />}
+          </g>;
+        })()}
         <g transform="translate(690 54)">
           <text x="0" y="-13" textAnchor="middle" className="north-letter">N</text>
           <path d="M0 -7 L-10 18 L0 12 L10 18 Z" fill="#183847" />
@@ -428,7 +485,7 @@ export default function App() {
   const [annotationLayerId, setAnnotationLayerId] = useState('roads');
   const [newLayerName, setNewLayerName] = useState('');
   const [newLayerColor, setNewLayerColor] = useState('#526d7a');
-  const [polylineCoordinates, setPolylineCoordinates] = useState('500000,760250\n500010,760260\n500020,760250');
+  const [polylineCoordinates, setPolylineCoordinates] = useState('');
   const [planDetails, setPlanDetails] = useState({ propertyOwner: '', locality: '', lga: '', state: '', surveyorName: '', surveyorRegistration: '', planNumber: '', surveyDate: '' });
   const [pageSize, setPageSize] = useState('A4');
   const [planScale, setPlanScale] = useState('500');
@@ -444,12 +501,14 @@ export default function App() {
   const [lineCategory, setLineCategory] = useState('road');
   const [lineLabel, setLineLabel] = useState('EXISTING ROAD');
   const [lineStyle, setLineStyle] = useState('dashed');
-  const [startEasting, setStartEasting] = useState('499990');
-  const [startNorthing, setStartNorthing] = useState('760235');
-  const [endEasting, setEndEasting] = useState('500025');
-  const [endNorthing, setEndNorthing] = useState('760235');
+  const [startEasting, setStartEasting] = useState('');
+  const [startNorthing, setStartNorthing] = useState('');
+  const [endEasting, setEndEasting] = useState('');
+  const [endNorthing, setEndNorthing] = useState('');
   const [annotationErrors, setAnnotationErrors] = useState([]);
   const [directEditEnabled, setDirectEditEnabled] = useState(false);
+  const [placing, setPlacing] = useState(false);
+  const [pendingPoints, setPendingPoints] = useState([]);
   const [activeProjectId, setActiveProjectId] = useState(null);
   const [autoSaveStatus, setAutoSaveStatus] = useState('not-saved');
   const [autoSaveError, setAutoSaveError] = useState('');
@@ -1262,37 +1321,104 @@ export default function App() {
     }
   };
 
-  const addDrawingObject = event => {
-    event.preventDefault();
+  const placementKind = lineCategory === 'text-label' ? 'label' : lineCategory.startsWith('polyline-') ? 'polyline' : 'line';
+  const isBlank = value => String(value ?? '').trim() === '';
+
+  const currentDrawingCoordinates = () => [
+    ...(summary?.points ?? []),
+    ...getDrawingCoordinates(annotationsRef.current)
+  ];
+
+  // Builds a drawing object from explicit points (click-placed or auto-placed).
+  const buildDrawingObject = pts => {
+    if (placementKind === 'label') {
+      return createTextAnnotation({ label: lineLabel, anchor: pts[0], layerId: annotationLayerId });
+    }
+    if (placementKind === 'polyline') {
+      const category = lineCategory === 'polyline-road' ? 'road'
+        : lineCategory === 'polyline-boundary' ? 'adjoining-boundary' : 'reference-line';
+      return createPolylineAnnotation({
+        category, label: lineLabel, lineStyle, layerId: annotationLayerId, vertices: pts
+      });
+    }
+    return createLineAnnotation({
+      category: lineCategory, label: lineLabel, lineStyle, layerId: annotationLayerId, start: pts[0], end: pts[1]
+    });
+  };
+
+  const commitDrawingObject = (pts, how) => {
     try {
       const selectedLayer = drawingLayers.find(layer => layer.id === annotationLayerId);
       if (!selectedLayer || selectedLayer.locked) throw new Error('The selected drawing layer is locked. Unlock it or select another layer.');
-      let object;
-      if (lineCategory === 'text-label') {
-        object = createTextAnnotation({
-          label: lineLabel, anchor: { easting: startEasting, northing: startNorthing },
-          layerId: annotationLayerId
-        });
-      } else if (lineCategory.startsWith('polyline-')) {
-        const category = lineCategory === 'polyline-road' ? 'road'
-          : lineCategory === 'polyline-boundary' ? 'adjoining-boundary' : 'reference-line';
-        object = createPolylineAnnotation({
-          category, label: lineLabel, lineStyle, layerId: annotationLayerId,
-          vertices: parseDrawingVertices(polylineCoordinates)
-        });
-      } else {
-        object = createLineAnnotation({
-          category: lineCategory, label: lineLabel, lineStyle, layerId: annotationLayerId,
-          start: { easting: startEasting, northing: startNorthing },
-          end: { easting: endEasting, northing: endNorthing }
-        });
-      }
+      if (isBlank(lineLabel)) throw new Error('Enter label text first.');
+      const object = buildDrawingObject(pts);
       setAnnotationsWithHistory(current => [...current, object]);
       setAnnotationErrors([]);
-      setMessage('Drawing object added to ' + selectedLayer.name + '.');
+      setDirectEditEnabled(true);
+      setMessage('Drawing object ' + how + ' on ' + selectedLayer.name + '. Drag it on the drawing to reposition.');
+      return true;
     } catch (error) {
       setAnnotationErrors([error.message]);
+      return false;
     }
+  };
+
+  const cancelPlacement = () => {
+    setPlacing(false);
+    setPendingPoints([]);
+  };
+
+  const startPlacement = () => {
+    setAnnotationErrors([]);
+    setPendingPoints([]);
+    setPlacing(true);
+  };
+
+  const placeDrawingPoint = coordinate => {
+    const next = [...pendingPoints, coordinate];
+    if (placementKind === 'label' || (placementKind === 'line' && next.length === 2)) {
+      if (commitDrawingObject(next, 'placed')) cancelPlacement();
+      else setPendingPoints(placementKind === 'line' ? next.slice(0, 1) : []);
+      return;
+    }
+    setPendingPoints(next);
+  };
+
+  const finishPolylinePlacement = () => {
+    if (commitDrawingObject(pendingPoints, 'placed')) cancelPlacement();
+  };
+
+  // Form submit: uses typed coordinates when given, otherwise auto-places the object
+  // at the centre of the drawing so it can simply be dragged into position.
+  const addDrawingObject = event => {
+    event.preventDefault();
+    let pts;
+    try {
+      if (placementKind === 'polyline') {
+        pts = isBlank(polylineCoordinates) ? defaultDrawingPlacement('polyline', currentDrawingCoordinates())
+          : parseDrawingVertices(polylineCoordinates);
+      } else {
+        const typed = placementKind === 'label'
+          ? [startEasting, startNorthing] : [startEasting, startNorthing, endEasting, endNorthing];
+        if (typed.every(isBlank)) pts = defaultDrawingPlacement(placementKind, currentDrawingCoordinates());
+        else pts = placementKind === 'label'
+          ? [{ easting: startEasting, northing: startNorthing }]
+          : [{ easting: startEasting, northing: startNorthing }, { easting: endEasting, northing: endNorthing }];
+      }
+    } catch (error) {
+      setAnnotationErrors([error.message]);
+      return;
+    }
+    commitDrawingObject(pts, typedOrAuto(pts));
+  };
+  const typedOrAuto = () => [startEasting, startNorthing, endEasting, endNorthing, polylineCoordinates].every(isBlank) ? 'added at the centre of the drawing' : 'added';
+
+  const translateAnnotation = (id, deltaEasting, deltaNorthing) => {
+    const existing = annotationsRef.current.find(item => item.id === id);
+    if (!existing || isDrawingObjectLocked(existing, drawingLayers)) return;
+    setAnnotationsWithHistory(current => current.map(item =>
+      item.id === id ? translateDrawingObject(item, deltaEasting, deltaNorthing) : item
+    ));
   };
 
   const updateAnnotation = (id, field, value) => {
@@ -1591,11 +1717,11 @@ export default function App() {
             <section className="workspace-grid drawing-editor-grid">
               <div className="panel drawing-panel">
                 <div className="panel-heading"><div><strong>Coordinate-anchored drawing</strong><small>Contextual geometry is editable independently of parcel field coordinates</small></div><button type="button" className={directEditEnabled ? 'button primary' : 'button secondary'} aria-pressed={directEditEnabled} onClick={() => setDirectEditEnabled(value => !value)}>{directEditEnabled ? 'Finish feature editing' : 'Enable feature editing'}</button><span className="live-pill">{validAnnotationCount} valid objects</span></div>
-                <div className="plot-wrap"><Plot points={points} result={summary} annotations={visibleAnnotations} layers={drawingLayers} editable={directEditEnabled} onAnnotationMove={moveAnnotationVertex} onAnnotationEditStart={beginAnnotationEdit} onAnnotationEditEnd={endAnnotationEdit} /></div>
+                <div className="plot-wrap"><Plot points={points} result={summary} annotations={visibleAnnotations} layers={drawingLayers} editable={directEditEnabled} placement={placing ? { kind: placementKind, pending: pendingPoints } : null} onPlacePoint={placeDrawingPoint} onAnnotationTranslate={translateAnnotation} onAnnotationMove={moveAnnotationVertex} onAnnotationEditStart={beginAnnotationEdit} onAnnotationEditEnd={endAnnotationEdit} /></div>
                 <div className="plot-footer"><span>Linework is illustrative/contextual unless independently surveyed</span><span>Undo/redo covers drawing objects · Ctrl/Cmd+Z</span></div>
               </div>
               <div className="panel annotation-form-panel">
-                <div className="panel-heading"><div><strong>Add drawing object</strong><small>Enter actual Easting/Northing endpoints</small></div></div>
+                <div className="panel-heading"><div><strong>Add drawing object</strong><small>Place on the drawing, or add and drag into position · coordinates optional</small></div></div>
                 <form className="annotation-form" onSubmit={addDrawingObject}>
                   <label>Object type
                     <select value={lineCategory} onChange={event => setLineCategory(event.target.value)}>
@@ -1614,15 +1740,15 @@ export default function App() {
                     <input value={lineLabel} onChange={event => setLineLabel(event.target.value)} placeholder="e.g. EXISTING ROAD" required />
                   </label>
                   {lineCategory.startsWith('polyline-') ? (
-                    <label>Polyline vertices · Easting, Northing (one pair per line)
-                      <textarea rows="5" value={polylineCoordinates} onChange={event => setPolylineCoordinates(event.target.value)} placeholder={'500000,760250\\n500010,760260\\n500020,760250'} required />
+                    <label>Polyline vertices · optional typed coordinates
+                      <textarea rows="5" value={polylineCoordinates} onChange={event => setPolylineCoordinates(event.target.value)} placeholder={'Optional · one Easting,Northing pair per line'} />
                     </label>
                   ) : <div className="annotation-coordinates">
-                    <label>{lineCategory === 'text-label' ? 'Label Easting' : 'Start Easting'}<input type="number" value={startEasting} onChange={event => setStartEasting(event.target.value)} required /></label>
-                    <label>{lineCategory === 'text-label' ? 'Label Northing' : 'Start Northing'}<input type="number" value={startNorthing} onChange={event => setStartNorthing(event.target.value)} required /></label>
+                    <label>{lineCategory === 'text-label' ? 'Label Easting' : 'Start Easting'}<input type="number" value={startEasting} onChange={event => setStartEasting(event.target.value)} placeholder="optional" /></label>
+                    <label>{lineCategory === 'text-label' ? 'Label Northing' : 'Start Northing'}<input type="number" value={startNorthing} onChange={event => setStartNorthing(event.target.value)} placeholder="optional" /></label>
                     {lineCategory !== 'text-label' && <>
-                      <label>End Easting<input type="number" value={endEasting} onChange={event => setEndEasting(event.target.value)} required /></label>
-                      <label>End Northing<input type="number" value={endNorthing} onChange={event => setEndNorthing(event.target.value)} required /></label>
+                      <label>End Easting<input type="number" value={endEasting} onChange={event => setEndEasting(event.target.value)} placeholder="optional" /></label>
+                      <label>End Northing<input type="number" value={endNorthing} onChange={event => setEndNorthing(event.target.value)} placeholder="optional" /></label>
                     </>}
                   </div>}
                   {lineCategory !== 'text-label' && <label>Line style
@@ -1631,7 +1757,16 @@ export default function App() {
                     </select>
                   </label>}
                   <label>Drawing layer<select value={annotationLayerId} onChange={event => setAnnotationLayerId(event.target.value)}>{drawingLayers.map(layer => <option key={layer.id} value={layer.id} disabled={layer.locked}>{layer.name}{layer.locked ? ' · locked' : ''}</option>)}</select></label>
-                  <button className="button primary" type="submit" disabled={drawingLayers.find(layer => layer.id === annotationLayerId)?.locked}>Add to drawing</button>
+                  <div className="annotation-actions">
+                    {!placing
+                      ? <button className="button primary" type="button" onClick={startPlacement} disabled={drawingLayers.find(layer => layer.id === annotationLayerId)?.locked}>{placementKind === 'label' ? 'Click to place label' : placementKind === 'polyline' ? 'Click to draw polyline' : 'Click to draw line'}</button>
+                      : <>
+                          {placementKind === 'polyline' && <button className="button primary" type="button" onClick={finishPolylinePlacement} disabled={pendingPoints.length < 2}>Finish polyline ({pendingPoints.length} points)</button>}
+                          <button className="button secondary" type="button" onClick={cancelPlacement}>Cancel placing</button>
+                        </>}
+                    <button className="button secondary" type="submit" disabled={placing || drawingLayers.find(layer => layer.id === annotationLayerId)?.locked}>Add at centre</button>
+                  </div>
+                  {placing && <small className="subtle-text">{placementKind === 'label' ? 'Click the drawing where the label should go.' : placementKind === 'line' ? (pendingPoints.length ? 'Click the end point.' : 'Click the start point on the drawing.') : 'Click each vertex on the drawing, then choose Finish polyline.'}</small>}
                   {drawingLayers.find(layer => layer.id === annotationLayerId)?.locked && <small className="subtle-text">Selected layer is locked. Unlock it or choose another layer.</small>}
                   {annotationErrors.map((error, index) => <p className="error-text" key={index}>{error}</p>)}
                 </form>

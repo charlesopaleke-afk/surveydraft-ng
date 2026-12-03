@@ -485,3 +485,38 @@ test('a write is stale only when the stored copy changed after this tab last saw
   assert.equal(isStaleLocalWrite(undefined, '2026-12-02T09:05:00.000Z'), false);
   assert.equal(isStaleLocalWrite('2026-12-02T09:00:00.000Z', undefined), false);
 });
+
+import { translateDrawingObject, defaultDrawingPlacement, createLineAnnotation, createPolylineAnnotation, createTextAnnotation } from './drawing.mjs';
+
+test('drag-to-move translates lines, polylines and labels without changing shape', () => {
+  const line = createLineAnnotation({ category: 'road', label: 'R', lineStyle: 'solid', start: { easting: 0, northing: 0 }, end: { easting: 10, northing: 5 } });
+  const moved = translateDrawingObject(line, 3, -2);
+  assert.deepEqual([moved.start.easting, moved.start.northing, moved.end.easting, moved.end.northing], [3, -2, 13, 3]);
+  assert.equal(moved.id, line.id);
+  const poly = createPolylineAnnotation({ category: 'road', label: 'P', lineStyle: 'solid', vertices: [{ easting: 0, northing: 0 }, { easting: 1, northing: 1 }] });
+  assert.deepEqual(translateDrawingObject(poly, 1, 1).vertices.map(v => [v.easting, v.northing]), [[1, 1], [2, 2]]);
+  const label = createTextAnnotation({ label: 'L', anchor: { easting: 5, northing: 5 } });
+  assert.deepEqual(translateDrawingObject(label, -5, 0).anchor, { easting: 0, northing: 5 });
+  assert.throws(() => translateDrawingObject(line, NaN, 0), TypeError);
+});
+
+test('objects can be auto-placed without typed coordinates and are valid', () => {
+  const coords = [{ easting: 500000, northing: 760000 }, { easting: 500090, northing: 760060 }];
+  const [a, b] = defaultDrawingPlacement('line', coords);
+  assert.ok(a.easting !== b.easting || a.northing !== b.northing);
+  assert.ok(a.easting > 500000 && b.easting < 500090);
+  assert.doesNotThrow(() => createLineAnnotation({ category: 'road', label: 'R', lineStyle: 'solid', start: a, end: b }));
+  assert.equal(defaultDrawingPlacement('polyline', coords).length, 3);
+  assert.equal(defaultDrawingPlacement('label', []).length, 1);
+  const [c, d] = defaultDrawingPlacement('line', []);
+  assert.notDeepEqual(c, d);
+});
+
+test('drawing form has no required coordinate fields and plot supports click placement and body drag', () => {
+  const source = readFileSync(new URL('./App.jsx', import.meta.url), 'utf8');
+  assert.match(source, /onPlacePoint=\{placeDrawingPoint\}/);
+  assert.match(source, /onAnnotationTranslate=\{translateAnnotation\}/);
+  assert.match(source, /Add at centre/);
+  const form = source.slice(source.indexOf('className="annotation-coordinates"'), source.indexOf('Line style'));
+  assert.doesNotMatch(form, /required/);
+});

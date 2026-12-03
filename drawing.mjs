@@ -319,3 +319,63 @@ export function drawingLineAppearance(category, layer = null) {
   }
   return { ...appearance, color: validLayerColor(layer?.color, appearance.color) };
 }
+
+const roundCoordinate = value => Math.round(value * 1e6) / 1e6;
+
+/**
+ * Returns a copy of a drawing object shifted by (deltaEasting, deltaNorthing) in
+ * grid units. Used by drag-to-move; no coordinates are typed by the user.
+ */
+export function translateDrawingObject(object, deltaEasting, deltaNorthing) {
+  const dE = Number(deltaEasting);
+  const dN = Number(deltaNorthing);
+  if (!Number.isFinite(dE) || !Number.isFinite(dN)) {
+    throw new TypeError('Translation must be finite numbers.');
+  }
+  const shift = point => ({
+    ...point,
+    easting: roundCoordinate(Number(point.easting) + dE),
+    northing: roundCoordinate(Number(point.northing) + dN)
+  });
+  if (object.kind === 'line') return { ...object, start: shift(object.start), end: shift(object.end) };
+  if (object.kind === 'polyline') return { ...object, vertices: object.vertices.map(shift) };
+  if (object.kind === 'label') return { ...object, anchor: shift(object.anchor) };
+  return object;
+}
+
+/**
+ * Default coordinates for an object added without typed coordinates: centred on
+ * the existing drawing (parcel + objects) so it appears in view and can be dragged.
+ * With an empty drawing it falls back to the grid origin.
+ */
+export function defaultDrawingPlacement(kind, coordinates = []) {
+  const valid = coordinates.filter(point =>
+    Number.isFinite(Number(point?.easting)) && Number.isFinite(Number(point?.northing))
+  );
+  let centerE = 0;
+  let centerN = 0;
+  let span = 0;
+  if (valid.length) {
+    const eastings = valid.map(point => Number(point.easting));
+    const northings = valid.map(point => Number(point.northing));
+    const minE = Math.min(...eastings); const maxE = Math.max(...eastings);
+    const minN = Math.min(...northings); const maxN = Math.max(...northings);
+    centerE = (minE + maxE) / 2;
+    centerN = (minN + maxN) / 2;
+    span = Math.max(maxE - minE, maxN - minN);
+  }
+  const length = Math.max(10, Math.round(span / 3));
+  const round = value => roundCoordinate(value);
+  if (kind === 'label') return [{ easting: round(centerE), northing: round(centerN) }];
+  if (kind === 'polyline') {
+    return [
+      { easting: round(centerE - length / 2), northing: round(centerN - length / 4) },
+      { easting: round(centerE), northing: round(centerN + length / 4) },
+      { easting: round(centerE + length / 2), northing: round(centerN - length / 4) }
+    ];
+  }
+  return [
+    { easting: round(centerE - length / 2), northing: round(centerN) },
+    { easting: round(centerE + length / 2), northing: round(centerN) }
+  ];
+}

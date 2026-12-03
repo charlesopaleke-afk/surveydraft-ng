@@ -145,12 +145,12 @@ test('selected line and polyline annotations expose draggable vertex handles', (
 
 test('pointer movement converts SVG viewBox positions back into project coordinates', () => {
   assert.match(app, /screenPointToDrawingCoordinate\(viewBoxPoint/);
+  assert.match(app, /const pointerToCoordinate = \(event, v\)/);
   assert.match(app, /getScreenCTM\?\.\(\)/);
   assert.match(app, /createSVGPoint\(\)/);
-  assert.match(app, /const rect = svgRef\.current\?\.getBoundingClientRect\(\)/);
-  assert.match(app, /scale: drag\.view\.scale/);
-  assert.match(app, /zoom: drag\.view\.zoom/);
-  assert.match(app, /pan: drag\.view\.pan/);
+  assert.match(app, /const rect = svg\?\.getBoundingClientRect\(\)/);
+  assert.match(app, /pointerToCoordinate\(event, drag\.view\)/);
+  assert.match(app, /scale: v\.scale, zoom: v\.zoom, pan: v\.pan/);
   assert.match(drawing, /export function screenPointToDrawingCoordinate/);
 });
 
@@ -185,7 +185,7 @@ test('drawing history is capped at fifty states and reset when a project loads',
 
 test('pointer drags are grouped into one undo action', () => {
   assert.ok(app.includes('onAnnotationEditStart?.()'));
-  assert.ok(app.includes("if (drag.type === 'vertex') onAnnotationEditEnd?.()"));
+  assert.ok(app.includes("if (drag.type === 'vertex' || drag.type === 'move') onAnnotationEditEnd?.()"));
   assert.ok(app.includes('onAnnotationEditStart={beginAnnotationEdit}'));
   assert.ok(app.includes('onAnnotationEditEnd={endAnnotationEdit}'));
   assert.ok(app.includes('recordHistory: false'));
