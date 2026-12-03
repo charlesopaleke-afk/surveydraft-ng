@@ -530,3 +530,32 @@ test('welcome screen is original, gated on cloud status, dismissible and honest 
   assert.match(app, /<WelcomeScreen /);
   assert.match(app, /cloudStatus !== 'connected' && cloudStatus !== 'checking' && !welcomeDismissed/);
 });
+
+import { wrapTitleBlockText } from './survey-plan.mjs';
+
+test('surveyor contact details are optional and only change the title block when entered', () => {
+  const textOf = model => model.commands.filter(c => c.type === 'text').map(c => c.text);
+  const plain = createSurveyPlanModel({ points: square(100), scale: 1000, includeCoordinateSchedule: false });
+  assert.ok(!textOf(plain).some(t => /TEL:|EMAIL:|ADDRESS:/.test(t)));
+  assert.ok(textOf(plain).includes('SURVEYOR: TO BE COMPLETED'));
+  const withContact = createSurveyPlanModel({
+    points: square(100), scale: 1000, includeCoordinateSchedule: false,
+    details: { surveyorName: 'A. Surveyor', surveyorAddress: '12 Example Road, Sample Town, Sample State', surveyorPhone: '+234 800 000 0000', surveyorEmail: 'office@example.com' }
+  });
+  const lines = textOf(withContact);
+  assert.ok(lines.some(t => t.startsWith('ADDRESS: 12 Example Road')));
+  assert.ok(lines.some(t => t.includes('TEL: +234 800 000 0000')));
+  assert.ok(lines.some(t => t.includes('EMAIL: office@example.com')));
+  assert.ok(lines.includes('PROPERTY OWNER: NOT SPECIFIED'));
+  assert.equal(withContact.fit.fits, true);
+  assert.doesNotThrow(() => renderSurveyPlanSvg(withContact));
+  const phoneOnly = createSurveyPlanModel({ points: square(100), scale: 1000, includeCoordinateSchedule: false, details: { surveyorPhone: '123' } });
+  assert.ok(textOf(phoneOnly).some(t => t === 'TEL: 123'));
+});
+
+test('title block wrap never exceeds the line width', () => {
+  const lines = wrapTitleBlockText('ADDRESS: Suite 4 Very Long Building Name Along A Very Long Avenue Name, Metropolis', 30);
+  assert.ok(lines.length > 1);
+  assert.ok(lines.every(line => line.length <= 30));
+  assert.deepEqual(wrapTitleBlockText('', 20), []);
+});

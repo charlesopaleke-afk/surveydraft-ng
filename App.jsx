@@ -463,6 +463,8 @@ function loadPdfFonts() {
   return pdfFontsPromise;
 }
 
+const EMPTY_PLAN_DETAILS = Object.freeze({ propertyOwner: '', locality: '', lga: '', state: '', surveyorName: '', surveyorRegistration: '', surveyorAddress: '', surveyorPhone: '', surveyorEmail: '', planNumber: '', surveyDate: '' });
+
 export default function App() {
   const [points, setPoints] = useState(SAMPLE_POINTS);
   const [unit, setUnit] = useState('m');
@@ -487,7 +489,7 @@ export default function App() {
   const [newLayerName, setNewLayerName] = useState('');
   const [newLayerColor, setNewLayerColor] = useState('#526d7a');
   const [polylineCoordinates, setPolylineCoordinates] = useState('');
-  const [planDetails, setPlanDetails] = useState({ propertyOwner: '', locality: '', lga: '', state: '', surveyorName: '', surveyorRegistration: '', planNumber: '', surveyDate: '' });
+  const [planDetails, setPlanDetails] = useState({ ...EMPTY_PLAN_DETAILS });
   const [pageSize, setPageSize] = useState('A4');
   const [planScale, setPlanScale] = useState('500');
   const [templateId, setTemplateId] = useState('standard');
@@ -945,7 +947,7 @@ export default function App() {
       replaceAnnotationState(record.annotations ?? []);
       setDrawingLayers(normalizeDrawingLayers(record.layers));
       setSheetText(Array.isArray(record.sheetText) ? record.sheetText : []); setSelectedSheetTextId('');
-      setPlanDetails(record.planDetails ?? { propertyOwner: '', locality: '', lga: '', state: '', surveyorName: '', surveyorRegistration: '', planNumber: '', surveyDate: '' });
+      setPlanDetails({ ...EMPTY_PLAN_DETAILS, ...(record.planDetails ?? {}) });
       setPageSize(record.pageSize ?? 'A4');
       setPlanScale(String(record.planScale ?? 500));
       setTemplateId(record.templateId ?? 'standard');
@@ -1075,7 +1077,7 @@ export default function App() {
     setActiveProjectId(null); setSelectedProjectId(''); setProjectStatus('in-progress');
     setProjectName('Untitled survey project'); setPoints([]); replaceAnnotationState([]);
     setDrawingLayers(normalizeDrawingLayers()); setSheetText([]); setSelectedSheetTextId('');
-    setPlanDetails({ propertyOwner: '', locality: '', lga: '', state: '', surveyorName: '', surveyorRegistration: '', planNumber: '', surveyDate: '' });
+    setPlanDetails({ ...EMPTY_PLAN_DETAILS });
     setPageSize('A4'); setPlanScale('500'); setTemplateId('standard'); setPlanTitle('SURVEY PLAN');
     setScaleFactorNote(''); setIncludeCoordinateSchedule(true); setPlanOffsetXmm('0'); setPlanOffsetYmm('0');
     setMessage('New project started. The previous project was preserved as a draft.');
@@ -1124,7 +1126,7 @@ export default function App() {
       replaceAnnotationState(record.annotations ?? []);
       setDrawingLayers(normalizeDrawingLayers(record.layers));
       setSheetText(Array.isArray(record.sheetText) ? record.sheetText : []); setSelectedSheetTextId('');
-      setPlanDetails(record.planDetails ?? { propertyOwner: '', locality: '', lga: '', state: '', surveyorName: '', surveyorRegistration: '', planNumber: '', surveyDate: '' });
+      setPlanDetails({ ...EMPTY_PLAN_DETAILS, ...(record.planDetails ?? {}) });
       setPageSize(record.pageSize ?? 'A4');
       setPlanScale(String(record.planScale ?? 500)); setTemplateId(record.templateId ?? 'standard'); setPlanTitle(record.planTitle ?? 'SURVEY PLAN'); setScaleFactorNote(record.scaleFactorNote ?? ''); setIncludeCoordinateSchedule(record.includeCoordinateSchedule !== false); setPlanOffsetXmm(String(record.planOffsetXmm ?? 0)); setPlanOffsetYmm(String(record.planOffsetYmm ?? 0));
       setMessage('Opened local project: ' + record.name + '.');
@@ -1197,7 +1199,7 @@ export default function App() {
       setPoints(saved.points);
       replaceAnnotationState(saved.annotations);
       setDrawingLayers(normalizeDrawingLayers(saved.layers));
-      setPlanDetails(saved.planDetails ?? { propertyOwner: '', locality: '', lga: '', state: '', surveyorName: '', surveyorRegistration: '', planNumber: '', surveyDate: '' });
+      setPlanDetails({ ...EMPTY_PLAN_DETAILS, ...(saved.planDetails ?? {}) });
       setPageSize(saved.pageSize ?? 'A4');
       setPlanScale(String(saved.planScale ?? 500));
       setTemplateId(saved.templateId ?? 'standard');
@@ -1832,6 +1834,9 @@ export default function App() {
                 <label>State<input value={planDetails.state} onChange={event => updatePlanDetail('state', event.target.value)} placeholder="State" /></label>
                 <label>Surveyor's name<input value={planDetails.surveyorName} onChange={event => updatePlanDetail('surveyorName', event.target.value)} placeholder="Licensed surveyor's name" /></label>
                 <label>Registration number<input value={planDetails.surveyorRegistration} onChange={event => updatePlanDetail('surveyorRegistration', event.target.value)} placeholder="Verify before use" /></label>
+                <label>Surveyor's address <small>(optional)</small><input value={planDetails.surveyorAddress} onChange={event => updatePlanDetail('surveyorAddress', event.target.value)} placeholder="Office address for the title block" /></label>
+                <label>Surveyor's phone <small>(optional)</small><input type="tel" value={planDetails.surveyorPhone} onChange={event => updatePlanDetail('surveyorPhone', event.target.value)} placeholder="Phone number" /></label>
+                <label>Surveyor's email <small>(optional)</small><input type="email" value={planDetails.surveyorEmail} onChange={event => updatePlanDetail('surveyorEmail', event.target.value)} placeholder="name@firm.example" /></label>
                 <label>Plan number<input value={planDetails.planNumber} onChange={event => updatePlanDetail('planNumber', event.target.value)} placeholder="Enter approved plan number" /></label>
                 <label>Survey date<input type="date" value={planDetails.surveyDate} onChange={event => updatePlanDetail('surveyDate', event.target.value)} /></label>
                 <label>Scale-factor / vector note<input value={scaleFactorNote} onChange={event => setScaleFactorNote(event.target.value)} placeholder="Optional verified job note; not calculated" /></label>
@@ -1997,7 +2002,7 @@ export default function App() {
               <div className="saved-project-list">{savedProjects.map(project => <div className="saved-project-row" key={project.id}>
                 <div><strong>{project.name}</strong><small>{(project.status ?? 'in-progress').toUpperCase()} · {project.pointCount} coordinate points · Updated {new Date(project.updatedAt).toLocaleString()}</small></div>
                 <div className="saved-project-actions">
-                  <button className="button secondary" onClick={() => { setSelectedProjectId(project.id); getProject(project.id).then(record => { setActiveProjectId(record.id); setProjectName(record.name); setProjectStatus(record.status ?? 'in-progress'); setUnit(record.unit); setCrs(record.crs); setCrsConfirmed(record.crsConfirmed); setPoints(record.points); replaceAnnotationState(record.annotations ?? []); setDrawingLayers(normalizeDrawingLayers(record.layers)); setSheetText(Array.isArray(record.sheetText) ? record.sheetText : []); setSelectedSheetTextId(''); setPlanDetails(record.planDetails ?? { propertyOwner: '', locality: '', lga: '', state: '', surveyorName: '', surveyorRegistration: '', planNumber: '', surveyDate: '' }); setPageSize(record.pageSize ?? 'A4'); setPlanScale(String(record.planScale ?? 500)); setTemplateId(record.templateId ?? 'standard'); setPlanTitle(record.planTitle ?? 'SURVEY PLAN'); setScaleFactorNote(record.scaleFactorNote ?? ''); setIncludeCoordinateSchedule(record.includeCoordinateSchedule !== false); setPlanOffsetXmm(String(record.planOffsetXmm ?? 0)); setPlanOffsetYmm(String(record.planOffsetYmm ?? 0)); setMessage('Opened local project: ' + record.name + '.'); }).catch(error => setMessage(error.message)); }}>Open</button>
+                  <button className="button secondary" onClick={() => { setSelectedProjectId(project.id); getProject(project.id).then(record => { setActiveProjectId(record.id); setProjectName(record.name); setProjectStatus(record.status ?? 'in-progress'); setUnit(record.unit); setCrs(record.crs); setCrsConfirmed(record.crsConfirmed); setPoints(record.points); replaceAnnotationState(record.annotations ?? []); setDrawingLayers(normalizeDrawingLayers(record.layers)); setSheetText(Array.isArray(record.sheetText) ? record.sheetText : []); setSelectedSheetTextId(''); setPlanDetails({ ...EMPTY_PLAN_DETAILS, ...(record.planDetails ?? {}) }); setPageSize(record.pageSize ?? 'A4'); setPlanScale(String(record.planScale ?? 500)); setTemplateId(record.templateId ?? 'standard'); setPlanTitle(record.planTitle ?? 'SURVEY PLAN'); setScaleFactorNote(record.scaleFactorNote ?? ''); setIncludeCoordinateSchedule(record.includeCoordinateSchedule !== false); setPlanOffsetXmm(String(record.planOffsetXmm ?? 0)); setPlanOffsetYmm(String(record.planOffsetYmm ?? 0)); setMessage('Opened local project: ' + record.name + '.'); }).catch(error => setMessage(error.message)); }}>Open</button>
                   <button className="button danger" onClick={async () => { if (!window.confirm('Delete ' + project.name + ' from this browser?')) return; await deleteProject(project.id); if (activeProjectId === project.id) setActiveProjectId(null); setSavedProjects(await listProjects()); setMessage('Project deleted.'); }}>Delete</button>
                 </div>
               </div>)}</div>}

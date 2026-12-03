@@ -49,6 +49,9 @@ const DEFAULT_DETAILS = Object.freeze({
   state: '',
   surveyorName: '',
   surveyorRegistration: '',
+  surveyorAddress: '',
+  surveyorPhone: '',
+  surveyorEmail: '',
   planNumber: '',
   surveyDate: ''
 });
@@ -109,6 +112,26 @@ function normalizeDetails(details = {}) {
   return Object.fromEntries(Object.keys(DEFAULT_DETAILS).map(key => [
     key, String(details[key] ?? '').trim()
   ]));
+}
+
+// Greedy word wrap by estimated character count (font sizes are in points; ~0.62 em per glyph covers Helvetica and DejaVu).
+export function wrapTitleBlockText(text, maxChars) {
+  const words = String(text ?? '').split(/\s+/).filter(Boolean);
+  const lines = [];
+  let current = '';
+  for (const word of words) {
+    let piece = word;
+    while (piece.length > maxChars) {
+      if (current) { lines.push(current); current = ''; }
+      lines.push(piece.slice(0, maxChars));
+      piece = piece.slice(maxChars);
+    }
+    if (!current) current = piece;
+    else if ((current + ' ' + piece).length <= maxChars) current += ' ' + piece;
+    else { lines.push(current); current = piece; }
+  }
+  if (current) lines.push(current);
+  return lines;
 }
 
 function niceScaleBarDistance(maxGroundMetres) {
@@ -399,14 +422,40 @@ export function createSurveyPlanModel({
   const leftEdge = block.x + block.width * 0.46;
   const rightEdge = block.x + block.width * 0.68;
   commands.push({ type: 'rect', ...block, stroke: template.borderColor, lineWidth: template.frameBorderWidth + 0.06 });
-  commands.push({ type: 'line', x1: block.x, y1: splitY, x2: block.x + block.width, y2: splitY, stroke: template.borderColor, lineWidth: 0.2 });
+  const hasContactRows = [normalizedDetails.surveyorAddress, normalizedDetails.surveyorPhone, normalizedDetails.surveyorEmail].some(Boolean);
+  commands.push({ type: 'line', x1: hasContactRows ? leftEdge : block.x, y1: splitY, x2: block.x + block.width, y2: splitY, stroke: template.borderColor, lineWidth: 0.2 });
   [leftEdge, rightEdge].forEach(x => commands.push({ type: 'line', x1: x, y1: block.y, x2: x, y2: block.y + block.height, stroke: template.borderColor, lineWidth: 0.2 }));
   const topY = block.y + block.height * 0.77;
   const bottomY = block.y + block.height * 0.22;
-  addText(commands, block.x + 2, topY, 'SURVEYOR: ' + (normalizedDetails.surveyorName || 'TO BE COMPLETED'), 4.8, { bold: true });
-  addText(commands, block.x + 2, topY - 4.2, 'REGISTRATION NO: ' + (normalizedDetails.surveyorRegistration || 'TO BE VERIFIED'), 4.1);
-  addText(commands, block.x + 2, bottomY, 'PROPERTY OWNER: ' + (normalizedDetails.propertyOwner || 'NOT SPECIFIED'), 4.2);
-  addText(commands, block.x + 2, bottomY - 4.2, 'LOCATION: ' + ([normalizedDetails.locality, normalizedDetails.lga, normalizedDetails.state].filter(Boolean).join(', ') || 'TO BE COMPLETED'), 4.1);
+  const contactFont = 3.4;
+  const maxContactChars = Math.max(10, Math.floor((leftEdge - block.x - 4) / (contactFont * 0.62 * 0.3528)));
+  const contactLines = [];
+  if (normalizedDetails.surveyorAddress) contactLines.push(...wrapTitleBlockText('ADDRESS: ' + normalizedDetails.surveyorAddress, maxContactChars));
+  const reach = [normalizedDetails.surveyorPhone && 'TEL: ' + normalizedDetails.surveyorPhone, normalizedDetails.surveyorEmail && 'EMAIL: ' + normalizedDetails.surveyorEmail].filter(Boolean);
+  if (reach.length) contactLines.push(...wrapTitleBlockText(reach.join('   '), maxContactChars));
+  const contactShown = contactLines.slice(0, 3);
+  if (contactLines.length > 3) contactShown[2] = contactShown[2].slice(0, Math.max(0, maxContactChars - 1)) + '…';
+  const locationText = [normalizedDetails.locality, normalizedDetails.lga, normalizedDetails.state].filter(Boolean).join(', ') || 'TO BE COMPLETED';
+  if (!contactShown.length) {
+    // Original two-row layout, unchanged when no surveyor contact details are entered.
+    addText(commands, block.x + 2, topY, 'SURVEYOR: ' + (normalizedDetails.surveyorName || 'TO BE COMPLETED'), 4.8, { bold: true });
+    addText(commands, block.x + 2, topY - 4.2, 'REGISTRATION NO: ' + (normalizedDetails.surveyorRegistration || 'TO BE VERIFIED'), 4.1);
+    addText(commands, block.x + 2, bottomY, 'PROPERTY OWNER: ' + (normalizedDetails.propertyOwner || 'NOT SPECIFIED'), 4.2);
+    addText(commands, block.x + 2, bottomY - 4.2, 'LOCATION: ' + locationText, 4.1);
+  } else {
+    // Optional contact details: the left cell becomes one column of rows (no split line through it).
+    const rows = [
+      ['SURVEYOR: ' + (normalizedDetails.surveyorName || 'TO BE COMPLETED'), 4.6, true],
+      ['REGISTRATION NO: ' + (normalizedDetails.surveyorRegistration || 'TO BE VERIFIED'), 3.8, false],
+      ...contactShown.map(line => [line, contactFont, false]),
+      ['PROPERTY OWNER: ' + (normalizedDetails.propertyOwner || 'NOT SPECIFIED'), 3.8, false],
+      ['LOCATION: ' + locationText, 3.8, false]
+    ];
+    const firstY = block.y + block.height - 5;
+    const lastY = block.y + 6.2;
+    const step = Math.min(4.4, (firstY - lastY) / (rows.length - 1));
+    rows.forEach(([text, size, bold], index) => addText(commands, block.x + 2, firstY - index * step, text, size, bold ? { bold: true } : {}));
+  }
   addText(commands, leftEdge + 2, topY, 'PLAN NO.', 4.2, { bold: true });
   addText(commands, leftEdge + 2, bottomY, normalizedDetails.planNumber || 'TO BE ASSIGNED', 4.5, { bold: true });
   addText(commands, rightEdge + 2, topY, 'DRAFT COPY', 4.6, { bold: true, align: 'center', color: template.borderColor });
