@@ -39,7 +39,7 @@ export function createProjectRecord(input = {}) {
     annotations: input.annotations.map(annotation => structuredClone(annotation)),
     planDetails: { ...(input.planDetails ?? {}) },
     pageSize: input.pageSize === 'A3' ? 'A3' : 'A4',
-    planScale: Number(input.planScale) > 0 ? Number(input.planScale) : 500,
+    planScale: String(input.planScale).toLowerCase() === 'auto' ? 'auto' : Number(input.planScale) > 0 ? Number(input.planScale) : 500,
     templateId: ['standard', 'compact', 'expanded'].includes(input.templateId) ? input.templateId : 'standard',
     planTitle: String(input.planTitle ?? 'SURVEY PLAN'),
     scaleFactorNote: String(input.scaleFactorNote ?? ''),

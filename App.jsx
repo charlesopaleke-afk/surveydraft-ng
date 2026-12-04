@@ -31,7 +31,7 @@ import {
 import regularFontUrl from './DejaVuSans.ttf?url';
 import boldFontUrl from './DejaVuSans-Bold.ttf?url';
 import { createPdfFont } from './pdf-font.mjs';
-import { createSurveyPlanModel, renderSurveyPlanSvg, buildSurveyPlanPdf, describePdfTextLoss, SURVEY_PLAN_TEMPLATES, SURVEY_PAGE_SIZES_MM } from './survey-plan.mjs';
+import { createSurveyPlanModel, renderSurveyPlanSvg, buildSurveyPlanPdf, describePdfTextLoss, SURVEY_PLAN_TEMPLATES, SURVEY_PAGE_SIZES_MM, createFittedSurveyPlanModel } from './survey-plan.mjs';
 import { createSheetText, detectSheetTextCollisions } from './sheet-text.mjs';
 import WelcomeScreen from './WelcomeScreen.jsx';
 import { isStandaloneDisplay, isIosDevice, installHint } from './pwa-install.mjs';
@@ -938,13 +938,24 @@ export default function App() {
   const segments = summary?.segments ?? [];
   const planModel = useMemo(() => {
     if (!summary) return null;
-    try { return createSurveyPlanModel({
+    try { return createFittedSurveyPlanModel({
       points, annotations, layers: drawingLayers, unit, pageSize, scale: planScale, crs, crsConfirmed, details: planDetails,
       templateId, planTitle, scaleFactorNote, includeCoordinateSchedule,
       placement: { xMm: planOffsetXmm, yMm: planOffsetYmm }, sheetText
     }); }
     catch (error) { return { error: error.message }; }
   }, [summary, points, annotations, drawingLayers, unit, pageSize, planScale, crs, crsConfirmed, planDetails, templateId, planTitle, scaleFactorNote, includeCoordinateSchedule, planOffsetXmm, planOffsetYmm, sheetText]);
+  const effectiveScale = String(planModel?.fittedScale ?? (planScale === 'auto' ? 500 : planScale));
+  const effectivePageSize = planModel?.fittedPageSize ?? pageSize;
+  const scaleNotice = planModel && !planModel.error
+    ? planModel.noFit ? 'The plan cannot be fitted even on the largest sheet (A1) at 1:50000. Reduce the number of points or labels.'
+    : [
+      planModel.autoFit ? 'Auto fit: using 1:' + planModel.fittedScale + '.'
+        : planModel.scaleAdjusted ? 'Scale adjusted from 1:' + planModel.requestedScale + ' to 1:' + planModel.fittedScale + ' so the plan fits.' : '',
+      planModel.pageSizeAdjusted ? 'Sheet changed from ' + planModel.requestedPageSize.replace('-landscape', ' landscape') + ' to ' + planModel.fittedPageSize.replace('-landscape', ' landscape') + ' because nothing fit the chosen sheet.' : '',
+      planModel.shifted ? 'The drawing was shifted on the sheet to keep labels and the north arrow clear.' : ''
+    ].filter(Boolean).join(' ')
+    : '';
   const planSvgMarkup = useMemo(() => planModel && !planModel.error
     ? renderSurveyPlanSvg(planModel)
     : '', [planModel]);
@@ -1228,7 +1239,7 @@ export default function App() {
       if (!confirmPdfTextLoss(planModel, fonts)) throw new Error('Upload cancelled: some text cannot be printed exactly in the PDF font.');
       const bytes = buildSurveyPlanPdf(planModel, { fonts: fonts ?? undefined });
       const safeName = (localRecord.name || 'survey-plan').replace(/[^a-z0-9-_]+/gi, '-');
-      const file = new File([bytes], safeName + '-' + pageSize.toLowerCase() + '-1-' + planScale + '.pdf', { type: 'application/pdf' });
+      const file = new File([bytes], safeName + '-' + effectivePageSize.toLowerCase() + '-1-' + effectiveScale + '.pdf', { type: 'application/pdf' });
       await uploadCloudFile(localRecord.id, file);
       setCloudSelectedProjectId(localRecord.id);
       await refreshCloudFiles(localRecord.id);
@@ -1560,7 +1571,7 @@ export default function App() {
   const downloadDxf = () => {
     try {
       if (!summary) throw new Error('Valid parcel coordinates are required.');
-      const dxf = buildDxf({ points, annotations, layers: drawingLayers, unit, scale: planScale, crs, crsConfirmed, projectName });
+      const dxf = buildDxf({ points, annotations, layers: drawingLayers, unit, scale: Number(effectiveScale), crs, crsConfirmed, projectName });
       saveTextFile(dxf, 'application/dxf', 'dxf', 'DXF exported (AutoCAD R12, 1:1 model space in ' + unit + ', grid coordinates). Open it in AutoCAD, BricsCAD, LibreCAD or QGIS and check scale and units before use. Draft, not a certified plan.');
     } catch (error) {
       setMessage('DXF export blocked: ' + error.message);
@@ -1590,10 +1601,10 @@ export default function App() {
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = (projectName.trim() || 'survey-plan').replace(/[^a-z0-9-_]+/gi, '-') + '-' + pageSize.toLowerCase() + '-1-' + planScale + '.pdf';
+      link.download = (projectName.trim() || 'survey-plan').replace(/[^a-z0-9-_]+/gi, '-') + '-' + effectivePageSize.toLowerCase() + '-1-' + effectiveScale + '.pdf';
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1500);
-      setMessage('Vector PDF exported at the selected paper size and scale. Verify the PDF print dialog uses 100% / actual size and does not apply fit-to-page.');
+      setMessage('Vector PDF exported at 1:' + effectiveScale + ' on ' + effectivePageSize.replace('-landscape', ' landscape') + (scaleNotice ? ' (' + scaleNotice.replace(/\.$/, '') + ')' : '') + '. Verify the PDF print dialog uses 100% / actual size and does not apply fit-to-page.');
     } catch (error) {
       setMessage('PDF export blocked: ' + error.message);
     }
@@ -1903,8 +1914,8 @@ export default function App() {
                 <section>
                   <strong>Vector PDF <small>survey-plan draft</small></strong>
                   <label>Paper size<select value={pageSize} onChange={event => setPageSize(event.target.value)}>{Object.entries(SURVEY_PAGE_SIZES_MM).map(([key, size]) => <option key={key} value={key}>{key.replace('-landscape', '')} {key.endsWith('-landscape') ? 'landscape' : 'portrait'} · {size.width} × {size.height} mm</option>)}</select></label>
-                  <label>Plot scale<select value={planScale} onChange={event => setPlanScale(event.target.value)}>{['250','500','1000','2000','2500','5000','10000'].map(value => <option key={value} value={value}>1:{value}</option>)}</select></label>
-                  {planModel && !planModel.error && !planModel.fit?.fits && <small className="export-warning">The plan does not fit this sheet at 1:{planScale}. Choose a larger sheet or a smaller scale.</small>}
+                  <label>Plot scale<select value={planScale} onChange={event => setPlanScale(event.target.value)}><option value="auto">Auto fit (best scale)</option>{['250','500','1000','2000','2500','5000','10000'].map(value => <option key={value} value={value}>1:{value}</option>)}</select></label>
+                  {scaleNotice && <small className={planModel?.noFit ? 'export-warning' : 'export-note'}>{scaleNotice}</small>}
                   {planModel?.error && <small className="export-warning">{planModel.error}</small>}
                   <button type="button" className="button primary" onClick={() => { closeExportMenu(); downloadPlanPdf(); }} disabled={!planModel || !!planModel.error || !planModel.fit?.fits}>Download vector PDF</button>
                   <small>More PDF options (title block, template, sheet text, offsets) are in Plan layout.</small>
@@ -2163,7 +2174,7 @@ export default function App() {
                 <label>Template profile<select value={templateId} onChange={event => setTemplateId(event.target.value)}>{Object.values(SURVEY_PLAN_TEMPLATES).map(template => <option key={template.id} value={template.id}>{template.label}</option>)}</select></label>
                 <label>Plan title<input value={planTitle} onChange={event => setPlanTitle(event.target.value)} placeholder="SURVEY PLAN" /></label>
                 <label>Paper size<select value={pageSize} onChange={event => setPageSize(event.target.value)}>{Object.entries(SURVEY_PAGE_SIZES_MM).map(([key, size]) => <option key={key} value={key}>{key.replace('-landscape', '')} {key.endsWith('-landscape') ? 'landscape' : 'portrait'} · {size.width} × {size.height} mm</option>)}</select></label>
-                <label>Plot scale<select value={planScale} onChange={event => setPlanScale(event.target.value)}>{['250','500','1000','2000','2500','5000','10000'].map(value => <option key={value} value={value}>1:{value}</option>)}</select></label>
+                <label>Plot scale<select value={planScale} onChange={event => setPlanScale(event.target.value)}><option value="auto">Auto fit (best scale)</option>{['250','500','1000','2000','2500','5000','10000'].map(value => <option key={value} value={value}>1:{value}</option>)}</select></label>
                 <label>Property owner<input value={planDetails.propertyOwner} onChange={event => updatePlanDetail('propertyOwner', event.target.value)} placeholder="Name of owner / applicant" /></label>
                 <label>Locality / town<input value={planDetails.locality} onChange={event => updatePlanDetail('locality', event.target.value)} placeholder="Village, town or layout" /></label>
                 <label>Local Government Area<input value={planDetails.lga} onChange={event => updatePlanDetail('lga', event.target.value)} placeholder="LGA" /></label>
@@ -2202,13 +2213,13 @@ export default function App() {
               {planModel?.error && <p className="error-text">{planModel.error}</p>}
               {planModel && !planModel.error && (
                 <div className={planModel.fit.fits ? 'plan-fit-status fit' : 'plan-fit-status no-fit'}>
-                  <strong>{planModel.fit.fits ? 'Scale fits the sheet' : 'Selected scale does not fit this sheet'}</strong>
+                  <strong>{planModel.fit.fits ? (planModel.pageSizeAdjusted ? 'Sheet changed to ' + planModel.fittedPageSize.replace('-landscape', ' landscape') + ' at 1:' + planModel.fittedScale : planModel.autoFit ? 'Auto fit: scale 1:' + planModel.fittedScale : planModel.scaleAdjusted ? 'Scale adjusted to 1:' + planModel.fittedScale + ' to fit' : 'Scale fits the sheet') : 'Plan does not fit this sheet at any standard scale'}</strong>
                   <span>Geometry at 1:{planModel.scale}: {planModel.fit.drawnWidthMm.toFixed(1)} × {planModel.fit.drawnHeightMm.toFixed(1)} mm</span>
                   <span>Available drawing area: {planModel.fit.availableWidthMm.toFixed(1)} × {planModel.fit.availableHeightMm.toFixed(1)} mm</span>
                   <span>Page shift: X {planModel.fit.offsetXmm.toFixed(1)} mm · Y {planModel.fit.offsetYmm.toFixed(1)} mm</span>
                   {includeCoordinateSchedule && <span>Coordinate schedule: {planModel.schedule.fits ? points.length + ' points in ' + planModel.schedule.groups + ' column group(s)' : 'The sheet schedule supports up to 30 points.'}</span>}
                   {!planModel.fit.xFits || !planModel.fit.yFits ? <span>Geometry is outside the drawing frame. Adjust the page shifts, use a larger sheet or landscape, or select a smaller plotted scale.</span> : null}
-                  {!planModel.fit.fits && <span>Scale is never changed automatically to force a fit.</span>}
+                  {scaleNotice && <span>{scaleNotice}</span>}
                 </div>
               )}
               <div className="plan-preview-actions"><button className="button secondary" onClick={saveCurrentProject}>Pend / Save draft</button><button className="button primary" onClick={downloadPlanPdf} disabled={!planModel || !!planModel.error || !planModel.fit?.fits}>Export vector PDF</button><small>Print at 100% / Actual size. Do not select “Fit to page”.</small></div>
@@ -2225,7 +2236,7 @@ export default function App() {
               <p className="subtle-text">The schedule uses the coordinates currently entered in the project. It does not transform, adjust or correct them.</p>
             </section>
             <section className="panel plan-preview-panel">
-              <div className="panel-heading"><div><strong>Survey plan sheet preview</strong><small>{pageSize.replace('-landscape', '')} {pageSize.endsWith('-landscape') ? 'landscape' : 'portrait'} · millimetre page model · grid north</small></div><span className="live-pill">1:{planScale}</span></div>
+              <div className="panel-heading"><div><strong>Survey plan sheet preview</strong><small>{effectivePageSize.replace('-landscape', '')} {effectivePageSize.endsWith('-landscape') ? 'landscape' : 'portrait'} · millimetre page model · grid north</small></div><span className="live-pill">{planModel && !planModel.error ? '1:' + effectiveScale + (planModel.autoFit ? ' auto' : planModel.scaleAdjusted ? ' adjusted' : '') : '1:' + planScale}</span></div>
               {planSvgMarkup ? <div className="plan-preview-canvas sheet-text-drag-canvas" role="group" aria-label="Interactive survey plan sheet preview. Drag custom text to reposition it." onPointerDown={startSheetTextDrag} onPointerMove={moveSheetTextDrag} onPointerUp={endSheetTextDrag} onPointerCancel={endSheetTextDrag} dangerouslySetInnerHTML={{ __html: planSvgMarkup }} /> : <p className="subtle-text">Resolve the coordinate inputs to generate the plan sheet preview.</p>}
               <p className="plan-review-note">Draft layout only. It does not create a professional signature, SURCON seal or certification. Confirm the jurisdiction-specific title block, coordinate reference, calculations and all annotations with the responsible licensed surveyor before use.</p>
             </section>

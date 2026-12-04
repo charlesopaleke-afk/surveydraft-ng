@@ -375,7 +375,7 @@ export function createSurveyPlanModel({
     const rowHeight = 3.4;
     for (let groupIndex = 0; groupIndex < scheduleGroupCount; groupIndex += 1) {
       const groupX = frame.x + 8 + groupIndex * groupWidth;
-      const groupPoints = result.points.slice(groupIndex * 10, groupIndex * 10 + 10);
+      const groupPoints = result.points.slice(groupIndex * scheduleRows, (groupIndex + 1) * scheduleRows);
       commands.push({ type: 'rect', x: groupX, y: scheduleY, width: groupWidth, height: scheduleHeight, stroke: template.borderColor, lineWidth: 0.16 });
       const colX = [groupX + 1.5, groupX + groupWidth * 0.31, groupX + groupWidth * 0.65];
       commands.push({ type: 'line', x1: groupX, y1: scheduleY + scheduleHeight - 5, x2: groupX + groupWidth, y2: scheduleY + scheduleHeight - 5, stroke: template.borderColor, lineWidth: 0.14 });
@@ -817,4 +817,67 @@ export function buildSurveyPlanPdf(model, options = {}) {
   let position = 0;
   chunks.forEach(chunk => { output.set(chunk, position); position += chunk.length; });
   return output;
+}
+
+// Standard plotting scales tried when fitting a plan to a sheet (1:n, smallest n = biggest drawing first; includes the in-between steps surveyors commonly use).
+export const AUTO_FIT_SCALES = Object.freeze([100, 200, 250, 500, 750, 1000, 1250, 1500, 2000, 2500, 3000, 4000, 5000, 6000, 7500, 10000, 12500, 15000, 20000, 25000, 50000]);
+
+const NEXT_LARGER_SHEET = Object.freeze({
+  A4: 'A3', A3: 'A2', A2: 'A1',
+  'A4-landscape': 'A3-landscape', 'A3-landscape': 'A2-landscape', 'A2-landscape': 'A1-landscape'
+});
+
+const FIT_SHIFTS = Object.freeze([[-1, 0], [1, 0], [0, -1], [0, 1], [-0.5, 0], [0.5, 0], [-1, -1], [1, 1], [-1, 1], [1, -1]]);
+
+// Tries the model as given, then (only if the geometry fits the frame but labels or the north
+// arrow collide) a few shifts of the drawing inside its free space.
+function fitWithShifts(options, denominator) {
+  const model = createSurveyPlanModel({ ...options, scale: denominator });
+  if (model.fit?.fits || !model.fit?.xFits || !model.fit?.yFits) return { model, shifted: false };
+  const slackX = Math.max(0, (model.fit.availableWidthMm - model.fit.drawnWidthMm) / 2);
+  const slackY = Math.max(0, (model.fit.availableHeightMm - model.fit.drawnHeightMm) / 2);
+  const baseX = Number(options.placement?.xMm) || 0;
+  const baseY = Number(options.placement?.yMm) || 0;
+  for (const [fx, fy] of FIT_SHIFTS) {
+    const xMm = baseX + fx * slackX, yMm = baseY + fy * slackY;
+    if (xMm === baseX && yMm === baseY) continue;
+    const candidate = createSurveyPlanModel({ ...options, scale: denominator, placement: { ...options.placement, xMm, yMm } });
+    if (candidate.fit?.fits) return { model: candidate, shifted: true };
+  }
+  return { model, shifted: false };
+}
+
+/**
+ * Builds a plan model that fits its sheet.
+ * - `scale: 'auto'` picks the largest drawing (smallest 1:n) that fits.
+ * - A numeric scale that fits is used unchanged. Otherwise the next smaller drawing scale that
+ *   fits is used; the drawing may be shifted inside the frame to clear labels and the north arrow.
+ * - If nothing up to 1:50000 fits, the next larger ISO sheet (same orientation) is tried, up to A1.
+ * The result carries `fittedScale`, `requestedScale`, `scaleAdjusted`, `autoFit`, `fittedPageSize`,
+ * `pageSizeAdjusted` and `shifted`. If nothing fits, the model at the requested settings is returned
+ * with `noFit: true` and fit.fits === false (export is then refused rather than overflowing).
+ */
+export function createFittedSurveyPlanModel(options = {}) {
+  const auto = String(options.scale).toLowerCase() === 'auto';
+  const requested = auto ? null : Number(options.scale);
+  if (!auto && !(requested > 0)) return createSurveyPlanModel(options);
+  const candidates = auto ? [...AUTO_FIT_SCALES] : [requested, ...AUTO_FIT_SCALES.filter(value => value > requested)];
+  const requestedPageSize = options.pageSize ?? 'A4';
+  let first = null;
+  for (let pageSize = requestedPageSize; pageSize; pageSize = NEXT_LARGER_SHEET[pageSize]) {
+    for (const denominator of candidates) {
+      const { model, shifted } = fitWithShifts({ ...options, pageSize }, denominator);
+      if (!first) first = model;
+      if (model.fit?.fits) {
+        return Object.assign(model, {
+          fittedScale: denominator, requestedScale: auto ? 'auto' : requested, scaleAdjusted: !auto && denominator !== requested,
+          autoFit: auto, fittedPageSize: pageSize, requestedPageSize, pageSizeAdjusted: pageSize !== requestedPageSize, shifted
+        });
+      }
+    }
+  }
+  return Object.assign(first, {
+    fittedScale: auto ? AUTO_FIT_SCALES.at(-1) : requested, requestedScale: auto ? 'auto' : requested, scaleAdjusted: false, autoFit: auto,
+    fittedPageSize: requestedPageSize, requestedPageSize, pageSizeAdjusted: false, shifted: false, noFit: true
+  });
 }

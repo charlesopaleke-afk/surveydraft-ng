@@ -795,3 +795,75 @@ test('app wires DXF/KML export buttons and gates KML on a confirmed CRS and the 
   assert.match(source, /if \(!crsConfirmed\) throw new Error\('Confirm the coordinate reference/);
   assert.match(source, /No datum shift is applied/);
 });
+
+import { createFittedSurveyPlanModel, AUTO_FIT_SCALES, SURVEY_PAGE_SIZES_MM } from './survey-plan.mjs';
+
+test('plan auto-fit picks a fitting standard scale for every sheet and never changes a scale that already fits', () => {
+  const big = Array.from({ length: 12 }, (_, i) => ({ id: String(i + 1), easting: 500000 + 300 * Math.cos(i / 12 * 2 * Math.PI), northing: 760000 + 200 * Math.sin(i / 12 * 2 * Math.PI) }));
+  const small = square(40);
+  for (const size of Object.keys(SURVEY_PAGE_SIZES_MM)) {
+    const adjusted = createFittedSurveyPlanModel({ points: big, pageSize: size, scale: 500, includeCoordinateSchedule: false });
+    assert.equal(adjusted.fit.fits, true, size);
+    assert.ok(adjusted.fittedScale >= 500 && AUTO_FIT_SCALES.includes(adjusted.fittedScale));
+    assert.equal(adjusted.scale, adjusted.fittedScale);
+    const auto = createFittedSurveyPlanModel({ points: big, pageSize: size, scale: 'auto', includeCoordinateSchedule: false });
+    assert.equal(auto.fit.fits, true);
+    assert.equal(auto.autoFit, true);
+    // Auto never picks a smaller drawing than needed: the next larger drawing scale must not fit.
+    const index = AUTO_FIT_SCALES.indexOf(auto.fittedScale);
+    if (index > 0) assert.equal(createSurveyPlanModel({ points: big, pageSize: size, scale: AUTO_FIT_SCALES[index - 1], includeCoordinateSchedule: false }).fit.fits, false);
+    assert.doesNotThrow(() => buildSurveyPlanPdf(adjusted));
+    assert.doesNotThrow(() => buildSurveyPlanPdf(auto));
+  }
+  const unchanged = createFittedSurveyPlanModel({ points: small, pageSize: 'A4', scale: 500, includeCoordinateSchedule: false });
+  assert.equal(unchanged.fittedScale, 500);
+  assert.equal(unchanged.scaleAdjusted, false);
+  const tiny = createFittedSurveyPlanModel({ points: small, pageSize: 'A1', scale: 'auto', includeCoordinateSchedule: false });
+  assert.equal(tiny.fittedScale, AUTO_FIT_SCALES[0]);
+});
+
+test('auto-fit reports noFit instead of exporting an overflowing plan, and projects can save the auto scale', async () => {
+  const huge = [{ id: '1', easting: 0, northing: 0 }, { id: '2', easting: 90000, northing: 0 }, { id: '3', easting: 90000, northing: 90000 }, { id: '4', easting: 0, northing: 90000 }];
+  const model = createFittedSurveyPlanModel({ points: huge, pageSize: 'A4', scale: 'auto', includeCoordinateSchedule: false });
+  assert.equal(model.noFit, true);
+  assert.equal(model.fit.fits, false);
+  assert.throws(() => buildSurveyPlanPdf(model));
+  const { createProjectRecord } = await import('./project-store.mjs');
+  assert.equal(createProjectRecord({ id: 'a', name: 'n', points: [], annotations: [], planScale: 'auto' }).planScale, 'auto');
+  assert.equal(createProjectRecord({ id: 'a', name: 'n', points: [], annotations: [], planScale: '1000' }).planScale, 1000);
+});
+
+test('auto-fit steps up to a larger sheet and shifts the drawing when that is the only way to fit', () => {
+  const big = Array.from({ length: 12 }, (_, i) => ({ id: String(i + 1), easting: 500000 + 300 * Math.cos(i / 12 * 2 * Math.PI), northing: 760000 + 200 * Math.sin(i / 12 * 2 * Math.PI) }));
+  const model = createFittedSurveyPlanModel({ points: big, pageSize: 'A4-landscape', scale: 500, includeCoordinateSchedule: false });
+  assert.equal(model.fit.fits, true);
+  assert.ok(model.pageSizeAdjusted || model.shifted || model.scaleAdjusted);
+  assert.ok(['A4-landscape', 'A3-landscape', 'A2-landscape', 'A1-landscape'].includes(model.fittedPageSize));
+  assert.doesNotThrow(() => buildSurveyPlanPdf(model));
+  const bytes = buildSurveyPlanPdf(model);
+  const text = new TextDecoder('latin1').decode(bytes);
+  const expected = SURVEY_PAGE_SIZES_MM[model.fittedPageSize];
+  const media = /MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/.exec(text);
+  assert.ok(Math.abs(Number(media[1]) - expected.width * 72 / 25.4) < 0.01);
+  // A plan that already fits is untouched: same sheet, same scale, no shift.
+  const fine = createFittedSurveyPlanModel({ points: square(40), pageSize: 'A4', scale: 500, includeCoordinateSchedule: false });
+  assert.equal(fine.pageSizeAdjusted, false);
+  assert.equal(fine.shifted, false);
+  assert.equal(fine.fittedPageSize, 'A4');
+});
+
+test('coordinate schedule rows stay inside their boxes and every point is listed once', () => {
+  for (const count of [3, 6, 11, 12, 17, 21, 30]) {
+    const pts = Array.from({ length: count }, (_, i) => ({ id: String(i + 1), easting: 500000 + 30 * Math.cos(i / count * 2 * Math.PI), northing: 760000 + 20 * Math.sin(i / count * 2 * Math.PI) }));
+    const model = createSurveyPlanModel({ points: pts, pageSize: 'A1', scale: 5000, includeCoordinateSchedule: true });
+    assert.equal(model.schedule.fits, true);
+    const rects = model.commands.filter(c => c.type === 'rect' && c.height === model.schedule.heightMm);
+    assert.equal(rects.length, model.schedule.groups);
+    const inside = text => rects.some(r => text.x >= r.x && text.x <= r.x + r.width && text.y >= r.y && text.y <= r.y + r.height);
+    const northings = pts.map(p => p.northing.toFixed(3).replace(/\B(?=(\d{3})+(?!\d))/g, ',').replace(/,/g, ''));
+    const cells = model.commands.filter(c => c.type === 'text' && /^\d{6},?\d*\.\d{3}$|^\d{6}\.\d{3}$/.test(String(c.text).replace(/,/g, '')) && inside(c));
+    const listed = cells.filter(c => northings.includes(String(c.text).replace(/,/g, '')));
+    assert.equal(listed.length, count, 'northing cells for ' + count + ' points');
+    model.commands.filter(c => c.type === 'text' && /^\d+$/.test(c.text) && c.size === 4.2).forEach(c => assert.ok(inside(c), 'row text inside box'));
+  }
+});

@@ -217,7 +217,7 @@ The production build command runs the Node.js test suite first and only invokes 
 
 ## Exports and installing
 
-- **Vector PDF**: scaled survey-plan draft (see sheet sizes above).
+- **Vector PDF**: scaled survey-plan draft (see sheet sizes above). Plot scale can be set to **Auto fit**; a numeric scale that does not fit is automatically moved to the next smaller drawing scale that does (standard steps up to 1:50000), the drawing may be shifted inside its frame to keep labels and the north arrow clear, and as a last resort the next larger ISO sheet is used. Every adjustment is reported in the Export menu, the sheet preview and the export message, and the file name carries the sheet and scale actually used.
 - **DXF (AutoCAD)**: `dxf.mjs` writes ASCII R12 (AC1009), 1:1 model space in the project's grid units, with layers for the parcel, corner points, labels, leg dimensions and each drawing layer. No CRS or datum transformation is applied; the declared CRS is recorded as a comment only.
 - **KML (Google Earth)**: `kml.mjs` + `utm.mjs` convert Eastings/Northings to longitude/latitude with an inverse UTM projection on WGS 84. This is only offered for `UTM Zone nnN/S` CRS choices and **assumes the coordinates are WGS 84**; no datum shift is applied, so data on another datum (for example Minna) will be misplaced. Local/unknown CRS values are refused and the CRS must be confirmed first.
 - **Install as an app**: the site is a PWA (manifest, PNG and maskable icons, service worker). Chrome/Edge show an in-app Install button when the browser offers it; on iPhone/iPad use Share > Add to Home Screen.
