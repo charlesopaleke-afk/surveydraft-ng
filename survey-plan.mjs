@@ -865,14 +865,19 @@ export function createFittedSurveyPlanModel(options = {}) {
   const requestedPageSize = options.pageSize ?? 'A4';
   let first = null;
   for (let pageSize = requestedPageSize; pageSize; pageSize = NEXT_LARGER_SHEET[pageSize]) {
-    for (const denominator of candidates) {
-      const { model, shifted } = fitWithShifts({ ...options, pageSize }, denominator);
-      if (!first) first = model;
-      if (model.fit?.fits) {
-        return Object.assign(model, {
-          fittedScale: denominator, requestedScale: auto ? 'auto' : requested, scaleAdjusted: !auto && denominator !== requested,
-          autoFit: auto, fittedPageSize: pageSize, requestedPageSize, pageSizeAdjusted: pageSize !== requestedPageSize, shifted
-        });
+    // Prefer keeping the drawing centred: try every scale unshifted first, then allow shifts.
+    for (const allowShift of [false, true]) {
+      for (const denominator of candidates) {
+        const settings = { ...options, pageSize };
+        const { model, shifted } = allowShift ? fitWithShifts(settings, denominator)
+          : { model: createSurveyPlanModel({ ...settings, scale: denominator }), shifted: false };
+        if (!first) first = model;
+        if (model.fit?.fits) {
+          return Object.assign(model, {
+            fittedScale: denominator, requestedScale: auto ? 'auto' : requested, scaleAdjusted: !auto && denominator !== requested,
+            autoFit: auto, fittedPageSize: pageSize, requestedPageSize, pageSizeAdjusted: pageSize !== requestedPageSize, shifted
+          });
+        }
       }
     }
   }

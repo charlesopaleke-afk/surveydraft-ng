@@ -867,3 +867,23 @@ test('coordinate schedule rows stay inside their boxes and every point is listed
     model.commands.filter(c => c.type === 'text' && /^\d+$/.test(c.text) && c.size === 4.2).forEach(c => assert.ok(inside(c), 'row text inside box'));
   }
 });
+
+test('changing paper size resets to auto-fit scale and a centred drawing', () => {
+  const source = readFileSync(new URL('./App.jsx', import.meta.url), 'utf8');
+  assert.equal((source.match(/onChange=\{event => changePaperSize\(event\.target\.value\)\}/g) ?? []).length, 2);
+  const body = source.slice(source.indexOf('const changePaperSize'), source.indexOf('const exportMenu'));
+  assert.match(body, /setPlanScale\('auto'\)/);
+  assert.match(body, /setPlanOffsetXmm\('0'\)/);
+  assert.match(body, /setPlanOffsetYmm\('0'\)/);
+});
+
+test('auto-fit leaves a fitting drawing centred on every sheet (no shift applied)', () => {
+  const pts = square(60);
+  for (const size of Object.keys(SURVEY_PAGE_SIZES_MM)) {
+    const model = createFittedSurveyPlanModel({ points: pts, pageSize: size, scale: 'auto', includeCoordinateSchedule: false });
+    assert.equal(model.fit.fits, true, size);
+    assert.equal(model.shifted, false, size);
+    assert.equal(model.fit.offsetXmm, 0);
+    assert.equal(model.fit.offsetYmm, 0);
+  }
+});

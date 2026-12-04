@@ -1547,6 +1547,16 @@ export default function App() {
     try { if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); } catch {}
   };
 
+  // A new sheet gets the best-fitting standard scale and a centred drawing; the person can still
+  // pick a fixed scale or shift the drawing afterwards.
+  const changePaperSize = value => {
+    setPageSize(value);
+    setPlanScale('auto');
+    setPlanOffsetXmm('0');
+    setPlanOffsetYmm('0');
+    setMessage('Paper size changed to ' + value.replace('-landscape', ' landscape') + '. The plot scale was set to Auto fit and the drawing was centred.');
+  };
+
   const exportMenu = useRef(null);
   const closeExportMenu = () => { if (exportMenu.current) exportMenu.current.open = false; };
   useEffect(() => {
@@ -1913,7 +1923,7 @@ export default function App() {
               <div className="export-panel">
                 <section>
                   <strong>Vector PDF <small>survey-plan draft</small></strong>
-                  <label>Paper size<select value={pageSize} onChange={event => setPageSize(event.target.value)}>{Object.entries(SURVEY_PAGE_SIZES_MM).map(([key, size]) => <option key={key} value={key}>{key.replace('-landscape', '')} {key.endsWith('-landscape') ? 'landscape' : 'portrait'} · {size.width} × {size.height} mm</option>)}</select></label>
+                  <label>Paper size<select value={pageSize} onChange={event => changePaperSize(event.target.value)}>{Object.entries(SURVEY_PAGE_SIZES_MM).map(([key, size]) => <option key={key} value={key}>{key.replace('-landscape', '')} {key.endsWith('-landscape') ? 'landscape' : 'portrait'} · {size.width} × {size.height} mm</option>)}</select></label>
                   <label>Plot scale<select value={planScale} onChange={event => setPlanScale(event.target.value)}><option value="auto">Auto fit (best scale)</option>{['250','500','1000','2000','2500','5000','10000'].map(value => <option key={value} value={value}>1:{value}</option>)}</select></label>
                   {scaleNotice && <small className={planModel?.noFit ? 'export-warning' : 'export-note'}>{scaleNotice}</small>}
                   {planModel?.error && <small className="export-warning">{planModel.error}</small>}
@@ -2173,7 +2183,7 @@ export default function App() {
               <div className="plan-settings">
                 <label>Template profile<select value={templateId} onChange={event => setTemplateId(event.target.value)}>{Object.values(SURVEY_PLAN_TEMPLATES).map(template => <option key={template.id} value={template.id}>{template.label}</option>)}</select></label>
                 <label>Plan title<input value={planTitle} onChange={event => setPlanTitle(event.target.value)} placeholder="SURVEY PLAN" /></label>
-                <label>Paper size<select value={pageSize} onChange={event => setPageSize(event.target.value)}>{Object.entries(SURVEY_PAGE_SIZES_MM).map(([key, size]) => <option key={key} value={key}>{key.replace('-landscape', '')} {key.endsWith('-landscape') ? 'landscape' : 'portrait'} · {size.width} × {size.height} mm</option>)}</select></label>
+                <label>Paper size<select value={pageSize} onChange={event => changePaperSize(event.target.value)}>{Object.entries(SURVEY_PAGE_SIZES_MM).map(([key, size]) => <option key={key} value={key}>{key.replace('-landscape', '')} {key.endsWith('-landscape') ? 'landscape' : 'portrait'} · {size.width} × {size.height} mm</option>)}</select></label>
                 <label>Plot scale<select value={planScale} onChange={event => setPlanScale(event.target.value)}><option value="auto">Auto fit (best scale)</option>{['250','500','1000','2000','2500','5000','10000'].map(value => <option key={value} value={value}>1:{value}</option>)}</select></label>
                 <label>Property owner<input value={planDetails.propertyOwner} onChange={event => updatePlanDetail('propertyOwner', event.target.value)} placeholder="Name of owner / applicant" /></label>
                 <label>Locality / town<input value={planDetails.locality} onChange={event => updatePlanDetail('locality', event.target.value)} placeholder="Village, town or layout" /></label>
