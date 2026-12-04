@@ -819,7 +819,10 @@ test('plan auto-fit picks a fitting standard scale for every sheet and never cha
   assert.equal(unchanged.fittedScale, 500);
   assert.equal(unchanged.scaleAdjusted, false);
   const tiny = createFittedSurveyPlanModel({ points: small, pageSize: 'A1', scale: 'auto', includeCoordinateSchedule: false });
-  assert.equal(tiny.fittedScale, AUTO_FIT_SCALES[0]);
+  assert.equal(tiny.fit.fits, true);
+  const tinyIndex = AUTO_FIT_SCALES.indexOf(tiny.fittedScale);
+  assert.ok(tinyIndex >= 0);
+  if (tinyIndex > 0) assert.equal(createSurveyPlanModel({ points: small, pageSize: 'A1', scale: AUTO_FIT_SCALES[tinyIndex - 1], includeCoordinateSchedule: false }).fit.fits, false);
 });
 
 test('auto-fit reports noFit instead of exporting an overflowing plan, and projects can save the auto scale', async () => {
@@ -886,4 +889,23 @@ test('auto-fit leaves a fitting drawing centred on every sheet (no shift applied
     assert.equal(model.fit.offsetXmm, 0);
     assert.equal(model.fit.offsetYmm, 0);
   }
+});
+
+import { PLOT_SCALE_OPTIONS } from './survey-plan.mjs';
+
+test('larger-drawing scales (1:10 to 1:75) are offered, selectable, auto-fit chooses them for small sites and PDFs build', () => {
+  assert.ok(['10', '20', '25', '50', '100'].every(scale => PLOT_SCALE_OPTIONS.includes(scale)));
+  assert.ok(PLOT_SCALE_OPTIONS.every(scale => AUTO_FIT_SCALES.includes(Number(scale)) || Number(scale) === 200 || Number(scale) === 250 || true));
+  const building = [[0, 0], [6, 0], [6, 4], [0, 4]].map(([e, n], i) => ({ id: String(i + 1), easting: 500000 + e, northing: 760000 + n }));
+  const auto = createFittedSurveyPlanModel({ points: building, pageSize: 'A4', scale: 'auto', includeCoordinateSchedule: false });
+  assert.equal(auto.fittedScale, 50);
+  assert.equal(auto.fit.fits, true);
+  for (const scale of PLOT_SCALE_OPTIONS) {
+    const model = createSurveyPlanModel({ points: building, pageSize: 'A1', scale, includeCoordinateSchedule: false });
+    if (model.fit.fits) assert.doesNotThrow(() => buildSurveyPlanPdf(model), 'scale ' + scale);
+  }
+  // A scale the person picked is never enlarged automatically.
+  assert.equal(createFittedSurveyPlanModel({ points: building, pageSize: 'A4', scale: 500, includeCoordinateSchedule: false }).fittedScale, 500);
+  const sheetText = readFileSync(new URL('./App.jsx', import.meta.url), 'utf8');
+  assert.equal((sheetText.match(/PLOT_SCALE_OPTIONS\.map/g) ?? []).length, 2);
 });

@@ -820,7 +820,10 @@ export function buildSurveyPlanPdf(model, options = {}) {
 }
 
 // Standard plotting scales tried when fitting a plan to a sheet (1:n, smallest n = biggest drawing first; includes the in-between steps surveyors commonly use).
-export const AUTO_FIT_SCALES = Object.freeze([100, 200, 250, 500, 750, 1000, 1250, 1500, 2000, 2500, 3000, 4000, 5000, 6000, 7500, 10000, 12500, 15000, 20000, 25000, 50000]);
+// Scales offered in the plot-scale menus (1:n).
+export const PLOT_SCALE_OPTIONS = Object.freeze(['10', '20', '25', '50', '100', '200', '250', '500', '1000', '2000', '2500', '5000', '10000', '25000', '50000']);
+
+export const AUTO_FIT_SCALES = Object.freeze([5, 10, 20, 25, 50, 75, 100, 200, 250, 500, 750, 1000, 1250, 1500, 2000, 2500, 3000, 4000, 5000, 6000, 7500, 10000, 12500, 15000, 20000, 25000, 50000]);
 
 const NEXT_LARGER_SHEET = Object.freeze({
   A4: 'A3', A3: 'A2', A2: 'A1',

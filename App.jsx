@@ -31,7 +31,7 @@ import {
 import regularFontUrl from './DejaVuSans.ttf?url';
 import boldFontUrl from './DejaVuSans-Bold.ttf?url';
 import { createPdfFont } from './pdf-font.mjs';
-import { createSurveyPlanModel, renderSurveyPlanSvg, buildSurveyPlanPdf, describePdfTextLoss, SURVEY_PLAN_TEMPLATES, SURVEY_PAGE_SIZES_MM, createFittedSurveyPlanModel } from './survey-plan.mjs';
+import { createSurveyPlanModel, renderSurveyPlanSvg, buildSurveyPlanPdf, describePdfTextLoss, SURVEY_PLAN_TEMPLATES, SURVEY_PAGE_SIZES_MM, createFittedSurveyPlanModel, PLOT_SCALE_OPTIONS } from './survey-plan.mjs';
 import { createSheetText, detectSheetTextCollisions } from './sheet-text.mjs';
 import WelcomeScreen from './WelcomeScreen.jsx';
 import { isStandaloneDisplay, isIosDevice, installHint } from './pwa-install.mjs';
@@ -1924,7 +1924,7 @@ export default function App() {
                 <section>
                   <strong>Vector PDF <small>survey-plan draft</small></strong>
                   <label>Paper size<select value={pageSize} onChange={event => changePaperSize(event.target.value)}>{Object.entries(SURVEY_PAGE_SIZES_MM).map(([key, size]) => <option key={key} value={key}>{key.replace('-landscape', '')} {key.endsWith('-landscape') ? 'landscape' : 'portrait'} · {size.width} × {size.height} mm</option>)}</select></label>
-                  <label>Plot scale<select value={planScale} onChange={event => setPlanScale(event.target.value)}><option value="auto">Auto fit (best scale)</option>{['250','500','1000','2000','2500','5000','10000'].map(value => <option key={value} value={value}>1:{value}</option>)}</select></label>
+                  <label>Plot scale<select value={planScale} onChange={event => setPlanScale(event.target.value)}><option value="auto">Auto fit (best scale)</option>{PLOT_SCALE_OPTIONS.map(value => <option key={value} value={value}>1:{value}</option>)}</select></label>
                   {scaleNotice && <small className={planModel?.noFit ? 'export-warning' : 'export-note'}>{scaleNotice}</small>}
                   {planModel?.error && <small className="export-warning">{planModel.error}</small>}
                   <button type="button" className="button primary" onClick={() => { closeExportMenu(); downloadPlanPdf(); }} disabled={!planModel || !!planModel.error || !planModel.fit?.fits}>Download vector PDF</button>
@@ -2184,7 +2184,7 @@ export default function App() {
                 <label>Template profile<select value={templateId} onChange={event => setTemplateId(event.target.value)}>{Object.values(SURVEY_PLAN_TEMPLATES).map(template => <option key={template.id} value={template.id}>{template.label}</option>)}</select></label>
                 <label>Plan title<input value={planTitle} onChange={event => setPlanTitle(event.target.value)} placeholder="SURVEY PLAN" /></label>
                 <label>Paper size<select value={pageSize} onChange={event => changePaperSize(event.target.value)}>{Object.entries(SURVEY_PAGE_SIZES_MM).map(([key, size]) => <option key={key} value={key}>{key.replace('-landscape', '')} {key.endsWith('-landscape') ? 'landscape' : 'portrait'} · {size.width} × {size.height} mm</option>)}</select></label>
-                <label>Plot scale<select value={planScale} onChange={event => setPlanScale(event.target.value)}><option value="auto">Auto fit (best scale)</option>{['250','500','1000','2000','2500','5000','10000'].map(value => <option key={value} value={value}>1:{value}</option>)}</select></label>
+                <label>Plot scale<select value={planScale} onChange={event => setPlanScale(event.target.value)}><option value="auto">Auto fit (best scale)</option>{PLOT_SCALE_OPTIONS.map(value => <option key={value} value={value}>1:{value}</option>)}</select></label>
                 <label>Property owner<input value={planDetails.propertyOwner} onChange={event => updatePlanDetail('propertyOwner', event.target.value)} placeholder="Name of owner / applicant" /></label>
                 <label>Locality / town<input value={planDetails.locality} onChange={event => updatePlanDetail('locality', event.target.value)} placeholder="Village, town or layout" /></label>
                 <label>Local Government Area<input value={planDetails.lga} onChange={event => updatePlanDetail('lga', event.target.value)} placeholder="LGA" /></label>
