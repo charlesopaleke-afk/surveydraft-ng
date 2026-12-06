@@ -57,7 +57,7 @@ test('survey-plan model applies layer visibility and renders polyline annotation
 });
 
 test('vector PDF export remains the plan editor export action', () => {
-  assert.match(app, /buildSurveyPlanPdf\(planModel, \{ fonts/);
+  assert.match(app, /buildSurveyPlanPdf\(exportModel, \{ fonts/);
   assert.match(app, /Export vector PDF/);
 });
 
@@ -85,7 +85,7 @@ test('viewport state is local to the plot and is not included in project storage
   assert.match(app, /const \[pan, setPan\] = useState\(\{ x: 0, y: 0 \}\)/);
   const saveRegion = app.slice(app.indexOf('saveProject({'), app.indexOf('saveProject({') + 1000);
   assert.doesNotMatch(saveRegion, /zoom|pan/);
-  assert.match(app, /buildSurveyPlanPdf\(planModel, \{ fonts/);
+  assert.match(app, /buildSurveyPlanPdf\(exportModel, \{ fonts/);
   assert.match(app, /Drag to pan · view only/);
 });
 
@@ -302,8 +302,8 @@ test('destructive imports and restores ask before replacing local data', () => {
 
 test('PDF export tells the person before characters are substituted', () => {
   assert.match(app, /describePdfTextLoss\(model, \{ fonts/);
-  assert.equal((app.match(/confirmPdfTextLoss\(planModel, fonts\)/g) ?? []).length, 2);
-  assert.equal((app.match(/buildSurveyPlanPdf\(planModel, \{ fonts: fonts \?\? undefined \}\)/g) ?? []).length, 2);
+  assert.equal((app.match(/confirmPdfTextLoss\(exportModel, fonts\)/g) ?? []).length, 2);
+  assert.equal((app.match(/buildSurveyPlanPdf\(exportModel, \{ fonts: fonts \?\? undefined \}\)/g) ?? []).length, 2);
   assert.match(app, /DejaVuSans\.ttf\?url/);
 });
 

@@ -219,6 +219,7 @@ export function createSurveyPlanModel({
   planTitle = 'SURVEY PLAN',
   scaleFactorNote = '',
   includeCoordinateSchedule = true,
+  showCoordinateGrid = true,
   placement = {},
   layers = DEFAULT_DRAWING_LAYERS,
   sheetText = []
@@ -314,6 +315,54 @@ export function createSurveyPlanModel({
   const northX = page.width / 2;
   const northY = page.height - 66;
   const reservedBoxes = [{ id: 'north-arrow', left: northX - 5, right: northX + 5, bottom: northY - 6.8, top: northY + 12 }];
+
+  // Coordinate grid: light crosses at round Easting/Northing values with labelled margins,
+  // so the sheet shows true grid values. Spacing follows the scale (25-70 mm on paper).
+  let gridInterval = null;
+  if (showCoordinateGrid !== false) {
+    const region = { left: frame.x + 8, right: frame.x + frame.width - 8, bottom: mapBottom, top: mapTop };
+    const mmPerUnit = unitToMmAtScale;
+    for (let exponent = -3; exponent <= 7 && gridInterval === null; exponent += 1) {
+      for (const step of [1, 2, 5]) {
+        const candidate = step * 10 ** exponent;
+        if (candidate * mmPerUnit >= 25) { gridInterval = candidate; break; }
+      }
+    }
+    if (gridInterval !== null && region.right > region.left && region.top > region.bottom) {
+      const decimals = Math.max(0, -Math.floor(Math.log10(gridInterval) + 1e-9));
+      const toE = x => centerE + (x - mapCenter.x) / mmPerUnit;
+      const toN = y => centerN + (y - mapCenter.y) / mmPerUnit;
+      const toX = e => mapCenter.x + (e - centerE) * mmPerUnit;
+      const toY = n => mapCenter.y + (n - centerN) * mmPerUnit;
+      const firstE = Math.ceil((toE(region.left) + 1e-9) / gridInterval) * gridInterval;
+      const firstN = Math.ceil((toN(region.bottom) + 1e-9) / gridInterval) * gridInterval;
+      const eastings = [], northings = [];
+      for (let e = firstE; toX(e) <= region.right + 1e-9 && eastings.length < 40; e += gridInterval) eastings.push(Math.round(e / gridInterval) * gridInterval);
+      for (let n = firstN; toY(n) <= region.top + 1e-9 && northings.length < 40; n += gridInterval) northings.push(Math.round(n / gridInterval) * gridInterval);
+      const arm = 1.8;
+      const gridColor = '#8da2ad';
+      const inReserved = (x, y, pad = 2) => reservedBoxes.some(box => x >= box.left - pad && x <= box.right + pad && y >= box.bottom - pad && y <= box.top + pad);
+      for (const e of eastings) for (const n of northings) {
+        const x = toX(e), y = toY(n);
+        if (x - arm < region.left || x + arm > region.right || y - arm < region.bottom || y + arm > region.top || inReserved(x, y, arm + 1)) continue;
+        commands.push({ type: 'line', x1: x - arm, y1: y, x2: x + arm, y2: y, stroke: gridColor, lineWidth: 0.12 });
+        commands.push({ type: 'line', x1: x, y1: y - arm, x2: x, y2: y + arm, stroke: gridColor, lineWidth: 0.12 });
+      }
+      const label = (value, suffix) => value.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals, useGrouping: false }) + suffix;
+      for (const e of eastings) {
+        const x = toX(e);
+        if (x < region.left + 6 || x > region.right - 6 || inReserved(x, region.top + 2.5, 8)) continue;
+        addText(commands, x, region.top + 2.2, label(e, ' E'), 4.2, { align: 'center', color: '#5d7480' });
+        commands.push({ type: 'line', x1: x, y1: region.top, x2: x, y2: region.top + 1.2, stroke: gridColor, lineWidth: 0.12 });
+      }
+      for (const n of northings) {
+        const y = toY(n);
+        if (y < region.bottom + 6 || y > region.top - 6) continue;
+        addText(commands, region.left - 2.4, y, label(n, ' N'), 4.2, { align: 'center', color: '#5d7480', rotation: 90 });
+        commands.push({ type: 'line', x1: region.left - 1.2, y1: y, x2: region.left, y2: y, stroke: gridColor, lineWidth: 0.12 });
+      }
+    }
+  }
 
   // Coordinate-to-paper conversion is fixed by the selected scale. It is never auto-fitted.
   const parcelPagePoints = result.points.map(projectToPage);
@@ -522,6 +571,7 @@ export function createSurveyPlanModel({
     schedule: { enabled: scheduleEnabled, groups: scheduleGroupCount, rowsPerGroup: scheduleRows, fits: scheduleFits, heightMm: scheduleHeight },
     annotationLayout: { labelsPlaced: result.points.length * 3 - unresolvedLabelCount, labelsExpected: result.points.length * 3, unresolvedLabels: unresolvedLabelCount, collisionAware: true, occupiedLabelBoxes },
     placement: { xMm: offsetXmm, yMm: offsetYmm },
+    gridInterval,
     scale: denominator,
     unit,
     crs,
