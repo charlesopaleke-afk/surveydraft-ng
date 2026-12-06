@@ -219,7 +219,7 @@ export function createSurveyPlanModel({
   planTitle = 'SURVEY PLAN',
   scaleFactorNote = '',
   includeCoordinateSchedule = true,
-  showCoordinateGrid = true,
+  showCoordinateGrid = false,
   placement = {},
   layers = DEFAULT_DRAWING_LAYERS,
   sheetText = []
@@ -319,7 +319,7 @@ export function createSurveyPlanModel({
   // Coordinate grid: light crosses at round Easting/Northing values with labelled margins,
   // so the sheet shows true grid values. Spacing follows the scale (25-70 mm on paper).
   let gridInterval = null;
-  if (showCoordinateGrid !== false) {
+  if (showCoordinateGrid === true) {
     const region = { left: frame.x + 8, right: frame.x + frame.width - 8, bottom: mapBottom, top: mapTop };
     const mmPerUnit = unitToMmAtScale;
     for (let exponent = -3; exponent <= 7 && gridInterval === null; exponent += 1) {

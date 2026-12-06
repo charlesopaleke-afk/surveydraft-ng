@@ -44,7 +44,7 @@ export function createProjectRecord(input = {}) {
     planTitle: String(input.planTitle ?? 'SURVEY PLAN'),
     scaleFactorNote: String(input.scaleFactorNote ?? ''),
     includeCoordinateSchedule: input.includeCoordinateSchedule !== false,
-    showCoordinateGrid: input.showCoordinateGrid !== false,
+    showCoordinateGrid: input.showCoordinateGrid === true,
     planOffsetXmm: Number.isFinite(Number(input.planOffsetXmm)) ? Number(input.planOffsetXmm) : 0,
     planOffsetYmm: Number.isFinite(Number(input.planOffsetYmm)) ? Number(input.planOffsetYmm) : 0,
     layers: normalizeDrawingLayers(input.layers),

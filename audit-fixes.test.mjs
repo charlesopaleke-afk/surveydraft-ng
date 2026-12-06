@@ -912,7 +912,7 @@ test('larger-drawing scales (1:10 to 1:75) are offered, selectable, auto-fit cho
 
 test('sheet shows labelled Easting/Northing grid at true positions and can be switched off', () => {
   const pts = [[500003, 760004], [500063, 760004], [500063, 760064], [500003, 760064]].map(([e, n], i) => ({ id: String(i + 1), easting: e, northing: n }));
-  const on = createSurveyPlanModel({ points: pts, pageSize: 'A3', scale: 500, includeCoordinateSchedule: false });
+  const on = createSurveyPlanModel({ points: pts, pageSize: 'A3', scale: 500, includeCoordinateSchedule: false, showCoordinateGrid: true });
   assert.ok(on.gridInterval > 0);
   assert.ok(on.gridInterval * 1000 / 500 >= 25, 'spacing at least 25 mm');
   const texts = on.commands.filter(c => c.type === 'text');
@@ -941,10 +941,10 @@ test('preview uses the exact chosen scale while export falls back to a fitting s
   assert.match(source, /planScale === 'auto' \? createFittedSurveyPlanModel\(planOptions\) : createSurveyPlanModel\(planOptions\)/);
   assert.match(source, /const exportModel = useMemo/);
   assert.match(source, /disabled=\{!exportReady\}/);
-  assert.match(source, /setShowCoordinateGrid\(record\.showCoordinateGrid !== false\)/);
+  assert.match(source, /setShowCoordinateGrid\(record\.showCoordinateGrid === true\)/);
   const { createProjectRecord } = await import('./project-store.mjs');
   assert.equal(createProjectRecord({ id: 'g', name: 'g', points: [], annotations: [], showCoordinateGrid: false }).showCoordinateGrid, false);
-  assert.equal(createProjectRecord({ id: 'g', name: 'g', points: [], annotations: [] }).showCoordinateGrid, true);
+  assert.equal(createProjectRecord({ id: 'g', name: 'g', points: [], annotations: [] }).showCoordinateGrid, false);
   // The chosen scale changes the drawn size one-to-one when it fits.
   const pts = square(40);
   const w = scale => createSurveyPlanModel({ points: pts, pageSize: 'A3', scale, includeCoordinateSchedule: false }).fit.drawnWidthMm;
