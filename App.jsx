@@ -626,7 +626,7 @@ export default function App() {
   const [planTitle, setPlanTitle] = useState('SURVEY PLAN');
   const [scaleFactorNote, setScaleFactorNote] = useState('');
   const [includeCoordinateSchedule, setIncludeCoordinateSchedule] = useState(true);
-  const [showCoordinateGrid, setShowCoordinateGrid] = useState(true);
+  const [showCoordinateGrid, setShowCoordinateGrid] = useState(false);
   const [planOffsetXmm, setPlanOffsetXmm] = useState('0');
   const [planOffsetYmm, setPlanOffsetYmm] = useState('0');
   const [sheetText, setSheetText] = useState([]);
@@ -1201,7 +1201,7 @@ export default function App() {
       setTemplateId(record.templateId ?? 'standard');
       setPlanTitle(record.planTitle ?? 'SURVEY PLAN');
       setScaleFactorNote(record.scaleFactorNote ?? '');
-      setIncludeCoordinateSchedule(record.includeCoordinateSchedule !== false); setShowCoordinateGrid(record.showCoordinateGrid !== false);
+      setIncludeCoordinateSchedule(record.includeCoordinateSchedule !== false); setShowCoordinateGrid(record.showCoordinateGrid === true);
       setPlanOffsetXmm(String(record.planOffsetXmm ?? 0));
       setPlanOffsetYmm(String(record.planOffsetYmm ?? 0));
       await refreshSavedProjects();
@@ -1376,7 +1376,7 @@ export default function App() {
       setSheetText(Array.isArray(record.sheetText) ? record.sheetText : []); setSelectedSheetTextId('');
       setPlanDetails({ ...EMPTY_PLAN_DETAILS, ...(record.planDetails ?? {}) });
       setPageSize(record.pageSize ?? 'A4');
-      setPlanScale(String(record.planScale ?? 500)); setTemplateId(record.templateId ?? 'standard'); setPlanTitle(record.planTitle ?? 'SURVEY PLAN'); setScaleFactorNote(record.scaleFactorNote ?? ''); setIncludeCoordinateSchedule(record.includeCoordinateSchedule !== false); setShowCoordinateGrid(record.showCoordinateGrid !== false); setPlanOffsetXmm(String(record.planOffsetXmm ?? 0)); setPlanOffsetYmm(String(record.planOffsetYmm ?? 0));
+      setPlanScale(String(record.planScale ?? 500)); setTemplateId(record.templateId ?? 'standard'); setPlanTitle(record.planTitle ?? 'SURVEY PLAN'); setScaleFactorNote(record.scaleFactorNote ?? ''); setIncludeCoordinateSchedule(record.includeCoordinateSchedule !== false); setShowCoordinateGrid(record.showCoordinateGrid === true); setPlanOffsetXmm(String(record.planOffsetXmm ?? 0)); setPlanOffsetYmm(String(record.planOffsetYmm ?? 0));
       setMessage('Opened local project: ' + record.name + '.');
     } catch (error) {
       setMessage('Could not open project: ' + error.message);
@@ -1453,7 +1453,7 @@ export default function App() {
       setTemplateId(saved.templateId ?? 'standard');
       setPlanTitle(saved.planTitle ?? 'SURVEY PLAN');
       setScaleFactorNote(saved.scaleFactorNote ?? '');
-      setIncludeCoordinateSchedule(saved.includeCoordinateSchedule !== false); setShowCoordinateGrid(saved.showCoordinateGrid !== false);
+      setIncludeCoordinateSchedule(saved.includeCoordinateSchedule !== false); setShowCoordinateGrid(saved.showCoordinateGrid === true);
       setPlanOffsetXmm(String(saved.planOffsetXmm ?? 0));
       setPlanOffsetYmm(String(saved.planOffsetYmm ?? 0));
       await refreshSavedProjects();
@@ -2375,7 +2375,7 @@ export default function App() {
               <div className="saved-project-list">{savedProjects.map(project => <div className="saved-project-row" key={project.id}>
                 <div><strong>{project.name}</strong><small>{(project.status ?? 'in-progress').toUpperCase()} · {project.pointCount} coordinate points · Updated {new Date(project.updatedAt).toLocaleString()}</small></div>
                 <div className="saved-project-actions">
-                  <button className="button secondary" onClick={() => { setSelectedProjectId(project.id); getProject(project.id).then(record => { setActiveProjectId(record.id); setProjectName(record.name); setProjectStatus(record.status ?? 'in-progress'); setUnit(record.unit); setCrs(record.crs); setCrsConfirmed(record.crsConfirmed); setPoints(record.points); replaceAnnotationState(record.annotations ?? []); setDrawingLayers(normalizeDrawingLayers(record.layers)); setSheetText(Array.isArray(record.sheetText) ? record.sheetText : []); setSelectedSheetTextId(''); setPlanDetails({ ...EMPTY_PLAN_DETAILS, ...(record.planDetails ?? {}) }); setPageSize(record.pageSize ?? 'A4'); setPlanScale(String(record.planScale ?? 500)); setTemplateId(record.templateId ?? 'standard'); setPlanTitle(record.planTitle ?? 'SURVEY PLAN'); setScaleFactorNote(record.scaleFactorNote ?? ''); setIncludeCoordinateSchedule(record.includeCoordinateSchedule !== false); setShowCoordinateGrid(record.showCoordinateGrid !== false); setPlanOffsetXmm(String(record.planOffsetXmm ?? 0)); setPlanOffsetYmm(String(record.planOffsetYmm ?? 0)); setMessage('Opened local project: ' + record.name + '.'); }).catch(error => setMessage(error.message)); }}>Open</button>
+                  <button className="button secondary" onClick={() => { setSelectedProjectId(project.id); getProject(project.id).then(record => { setActiveProjectId(record.id); setProjectName(record.name); setProjectStatus(record.status ?? 'in-progress'); setUnit(record.unit); setCrs(record.crs); setCrsConfirmed(record.crsConfirmed); setPoints(record.points); replaceAnnotationState(record.annotations ?? []); setDrawingLayers(normalizeDrawingLayers(record.layers)); setSheetText(Array.isArray(record.sheetText) ? record.sheetText : []); setSelectedSheetTextId(''); setPlanDetails({ ...EMPTY_PLAN_DETAILS, ...(record.planDetails ?? {}) }); setPageSize(record.pageSize ?? 'A4'); setPlanScale(String(record.planScale ?? 500)); setTemplateId(record.templateId ?? 'standard'); setPlanTitle(record.planTitle ?? 'SURVEY PLAN'); setScaleFactorNote(record.scaleFactorNote ?? ''); setIncludeCoordinateSchedule(record.includeCoordinateSchedule !== false); setShowCoordinateGrid(record.showCoordinateGrid === true); setPlanOffsetXmm(String(record.planOffsetXmm ?? 0)); setPlanOffsetYmm(String(record.planOffsetYmm ?? 0)); setMessage('Opened local project: ' + record.name + '.'); }).catch(error => setMessage(error.message)); }}>Open</button>
                   <button className="button danger" onClick={async () => { if (!window.confirm('Delete ' + project.name + ' from this browser?')) return; await deleteProject(project.id); if (activeProjectId === project.id) setActiveProjectId(null); setSavedProjects(await listProjects()); setMessage('Project deleted.'); }}>Delete</button>
                 </div>
               </div>)}</div>}
