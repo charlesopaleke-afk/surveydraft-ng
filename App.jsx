@@ -626,6 +626,7 @@ export default function App() {
   const [planTitle, setPlanTitle] = useState('SURVEY PLAN');
   const [scaleFactorNote, setScaleFactorNote] = useState('');
   const [includeCoordinateSchedule, setIncludeCoordinateSchedule] = useState(true);
+  const [showCoordinateGrid, setShowCoordinateGrid] = useState(true);
   const [planOffsetXmm, setPlanOffsetXmm] = useState('0');
   const [planOffsetYmm, setPlanOffsetYmm] = useState('0');
   const [sheetText, setSheetText] = useState([]);
@@ -936,26 +937,38 @@ export default function App() {
 
   const summary = polygonResult;
   const segments = summary?.segments ?? [];
+  const planOptions = useMemo(() => summary ? {
+    points, annotations, layers: drawingLayers, unit, pageSize, scale: planScale, crs, crsConfirmed, details: planDetails,
+    templateId, planTitle, scaleFactorNote, includeCoordinateSchedule, showCoordinateGrid,
+    placement: { xMm: planOffsetXmm, yMm: planOffsetYmm }, sheetText
+  } : null, [summary, points, annotations, drawingLayers, unit, pageSize, planScale, crs, crsConfirmed, planDetails, templateId, planTitle, scaleFactorNote, includeCoordinateSchedule, showCoordinateGrid, planOffsetXmm, planOffsetYmm, sheetText]);
+  // The preview shows exactly the scale that was chosen, so the drawing size follows the scale
+  // menu. 'Auto fit' chooses the scale itself.
   const planModel = useMemo(() => {
-    if (!summary) return null;
-    try { return createFittedSurveyPlanModel({
-      points, annotations, layers: drawingLayers, unit, pageSize, scale: planScale, crs, crsConfirmed, details: planDetails,
-      templateId, planTitle, scaleFactorNote, includeCoordinateSchedule,
-      placement: { xMm: planOffsetXmm, yMm: planOffsetYmm }, sheetText
-    }); }
+    if (!planOptions) return null;
+    try { return planScale === 'auto' ? createFittedSurveyPlanModel(planOptions) : createSurveyPlanModel(planOptions); }
     catch (error) { return { error: error.message }; }
-  }, [summary, points, annotations, drawingLayers, unit, pageSize, planScale, crs, crsConfirmed, planDetails, templateId, planTitle, scaleFactorNote, includeCoordinateSchedule, planOffsetXmm, planOffsetYmm, sheetText]);
-  const effectiveScale = String(planModel?.fittedScale ?? (planScale === 'auto' ? 500 : planScale));
-  const effectivePageSize = planModel?.fittedPageSize ?? pageSize;
-  const scaleNotice = planModel && !planModel.error
-    ? planModel.noFit ? 'The plan cannot be fitted even on the largest sheet (A1) at 1:50000. Reduce the number of points or labels.'
+  }, [planOptions, planScale]);
+  // Export never fails just because the chosen scale is too big for the sheet: it uses the
+  // nearest scale (and sheet / shift if needed) that fits, and says so.
+  const exportModel = useMemo(() => {
+    if (!planOptions || !planModel || planModel.error || planModel.fit?.fits) return planModel;
+    try { return createFittedSurveyPlanModel(planOptions); } catch (error) { return { error: error.message }; }
+  }, [planOptions, planModel]);
+  const effectiveScale = String(exportModel?.scale ?? (planScale === 'auto' ? 500 : planScale));
+  const effectivePageSize = exportModel?.fittedPageSize ?? pageSize;
+  const exportAdjusted = Boolean(exportModel && exportModel !== planModel && !exportModel.error);
+  const scaleNotice = exportModel && !exportModel.error
+    ? exportModel.noFit ? 'The plan cannot be fitted even on the largest sheet (A1) at 1:50000. Reduce the number of points or labels.'
     : [
-      planModel.autoFit ? 'Auto fit: using 1:' + planModel.fittedScale + '.'
-        : planModel.scaleAdjusted ? 'Scale adjusted from 1:' + planModel.requestedScale + ' to 1:' + planModel.fittedScale + ' so the plan fits.' : '',
-      planModel.pageSizeAdjusted ? 'Sheet changed from ' + planModel.requestedPageSize.replace('-landscape', ' landscape') + ' to ' + planModel.fittedPageSize.replace('-landscape', ' landscape') + ' because nothing fit the chosen sheet.' : '',
-      planModel.shifted ? 'The drawing was shifted on the sheet to keep labels and the north arrow clear.' : ''
+      exportModel.autoFit ? 'Auto fit: using 1:' + exportModel.fittedScale + '.' : '',
+      exportAdjusted && exportModel.scaleAdjusted ? 'At 1:' + exportModel.requestedScale + ' the plan does not fit, so export will use 1:' + exportModel.fittedScale + '.' : '',
+      exportAdjusted && exportModel.pageSizeAdjusted ? 'Export will use ' + exportModel.fittedPageSize.replace('-landscape', ' landscape') + ' instead of ' + exportModel.requestedPageSize.replace('-landscape', ' landscape') + ' because nothing fit the chosen sheet.' : '',
+      exportModel.shifted ? 'The drawing is shifted on the sheet to keep labels and the north arrow clear.' : ''
     ].filter(Boolean).join(' ')
     : '';
+  const applyExportFit = () => { if (exportModel?.fittedPageSize) setPageSize(exportModel.fittedPageSize); if (exportModel?.fittedScale) setPlanScale(String(exportModel.fittedScale)); };
+  const exportReady = Boolean(exportModel && !exportModel.error && exportModel.fit?.fits);
   const planSvgMarkup = useMemo(() => planModel && !planModel.error
     ? renderSurveyPlanSvg(planModel)
     : '', [planModel]);
@@ -1034,7 +1047,7 @@ export default function App() {
     status: projectStatus,
     unit, crs, crsConfirmed, points, annotations,
     planDetails, pageSize, planScale, templateId, planTitle, scaleFactorNote,
-    includeCoordinateSchedule, planOffsetXmm, planOffsetYmm, layers: drawingLayers, sheetText
+    includeCoordinateSchedule, showCoordinateGrid, planOffsetXmm, planOffsetYmm, layers: drawingLayers, sheetText
   });
 
   const getCurrentProjectRecord = async () => {
@@ -1188,7 +1201,7 @@ export default function App() {
       setTemplateId(record.templateId ?? 'standard');
       setPlanTitle(record.planTitle ?? 'SURVEY PLAN');
       setScaleFactorNote(record.scaleFactorNote ?? '');
-      setIncludeCoordinateSchedule(record.includeCoordinateSchedule !== false);
+      setIncludeCoordinateSchedule(record.includeCoordinateSchedule !== false); setShowCoordinateGrid(record.showCoordinateGrid !== false);
       setPlanOffsetXmm(String(record.planOffsetXmm ?? 0));
       setPlanOffsetYmm(String(record.planOffsetYmm ?? 0));
       await refreshSavedProjects();
@@ -1229,15 +1242,15 @@ export default function App() {
     setCloudBusy(true);
     setCloudError('');
     try {
-      if (!planModel || planModel.error || !planModel.fit?.fits) {
-        throw new Error(planModel?.error ?? 'A valid plan layout that fits the selected sheet is required.');
+      if (!exportReady) {
+        throw new Error(exportModel?.error ?? 'A valid plan layout that fits the selected sheet is required.');
       }
       const localRecord = await getCurrentProjectRecord();
       setActiveProjectId(localRecord.id);
       await syncOneProject(localRecord);
       const fonts = await loadPdfFonts();
-      if (!confirmPdfTextLoss(planModel, fonts)) throw new Error('Upload cancelled: some text cannot be printed exactly in the PDF font.');
-      const bytes = buildSurveyPlanPdf(planModel, { fonts: fonts ?? undefined });
+      if (!confirmPdfTextLoss(exportModel, fonts)) throw new Error('Upload cancelled: some text cannot be printed exactly in the PDF font.');
+      const bytes = buildSurveyPlanPdf(exportModel, { fonts: fonts ?? undefined });
       const safeName = (localRecord.name || 'survey-plan').replace(/[^a-z0-9-_]+/gi, '-');
       const file = new File([bytes], safeName + '-' + effectivePageSize.toLowerCase() + '-1-' + effectiveScale + '.pdf', { type: 'application/pdf' });
       await uploadCloudFile(localRecord.id, file);
@@ -1314,7 +1327,7 @@ export default function App() {
     setDrawingLayers(normalizeDrawingLayers()); setSheetText([]); setSelectedSheetTextId('');
     setPlanDetails({ ...EMPTY_PLAN_DETAILS });
     setPageSize('A4'); setPlanScale('500'); setTemplateId('standard'); setPlanTitle('SURVEY PLAN');
-    setScaleFactorNote(''); setIncludeCoordinateSchedule(true); setPlanOffsetXmm('0'); setPlanOffsetYmm('0');
+    setScaleFactorNote(''); setIncludeCoordinateSchedule(true); setShowCoordinateGrid(true); setPlanOffsetXmm('0'); setPlanOffsetYmm('0');
     setMessage('New project started. The previous project was preserved as a draft.');
   };
 
@@ -1329,7 +1342,7 @@ export default function App() {
         crsConfirmed,
         points,
         annotations,
-        planDetails, pageSize, planScale, templateId, planTitle, scaleFactorNote, includeCoordinateSchedule, planOffsetXmm, planOffsetYmm, layers: drawingLayers, sheetText
+        planDetails, pageSize, planScale, templateId, planTitle, scaleFactorNote, includeCoordinateSchedule, showCoordinateGrid, planOffsetXmm, planOffsetYmm, layers: drawingLayers, sheetText
       });
       setActiveProjectId(record.id);
       setProjectStatus('draft');
@@ -1363,7 +1376,7 @@ export default function App() {
       setSheetText(Array.isArray(record.sheetText) ? record.sheetText : []); setSelectedSheetTextId('');
       setPlanDetails({ ...EMPTY_PLAN_DETAILS, ...(record.planDetails ?? {}) });
       setPageSize(record.pageSize ?? 'A4');
-      setPlanScale(String(record.planScale ?? 500)); setTemplateId(record.templateId ?? 'standard'); setPlanTitle(record.planTitle ?? 'SURVEY PLAN'); setScaleFactorNote(record.scaleFactorNote ?? ''); setIncludeCoordinateSchedule(record.includeCoordinateSchedule !== false); setPlanOffsetXmm(String(record.planOffsetXmm ?? 0)); setPlanOffsetYmm(String(record.planOffsetYmm ?? 0));
+      setPlanScale(String(record.planScale ?? 500)); setTemplateId(record.templateId ?? 'standard'); setPlanTitle(record.planTitle ?? 'SURVEY PLAN'); setScaleFactorNote(record.scaleFactorNote ?? ''); setIncludeCoordinateSchedule(record.includeCoordinateSchedule !== false); setShowCoordinateGrid(record.showCoordinateGrid !== false); setPlanOffsetXmm(String(record.planOffsetXmm ?? 0)); setPlanOffsetYmm(String(record.planOffsetYmm ?? 0));
       setMessage('Opened local project: ' + record.name + '.');
     } catch (error) {
       setMessage('Could not open project: ' + error.message);
@@ -1397,7 +1410,7 @@ export default function App() {
         crsConfirmed,
         points,
         annotations,
-        planDetails, pageSize, planScale, templateId, planTitle, scaleFactorNote, includeCoordinateSchedule, planOffsetXmm, planOffsetYmm, layers: drawingLayers, sheetText
+        planDetails, pageSize, planScale, templateId, planTitle, scaleFactorNote, includeCoordinateSchedule, showCoordinateGrid, planOffsetXmm, planOffsetYmm, layers: drawingLayers, sheetText
       });
       const blob = new Blob([json], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
@@ -1440,7 +1453,7 @@ export default function App() {
       setTemplateId(saved.templateId ?? 'standard');
       setPlanTitle(saved.planTitle ?? 'SURVEY PLAN');
       setScaleFactorNote(saved.scaleFactorNote ?? '');
-      setIncludeCoordinateSchedule(saved.includeCoordinateSchedule !== false);
+      setIncludeCoordinateSchedule(saved.includeCoordinateSchedule !== false); setShowCoordinateGrid(saved.showCoordinateGrid !== false);
       setPlanOffsetXmm(String(saved.planOffsetXmm ?? 0));
       setPlanOffsetYmm(String(saved.planOffsetYmm ?? 0));
       await refreshSavedProjects();
@@ -1482,6 +1495,7 @@ export default function App() {
           planTitle,
           scaleFactorNote,
           includeCoordinateSchedule,
+          showCoordinateGrid,
           planOffsetXmm,
           planOffsetYmm,
           layers: drawingLayers,
@@ -1502,7 +1516,7 @@ export default function App() {
   }, [
     activeProjectId, projectName, unit, crs, crsConfirmed, points, annotations,
     planDetails, pageSize, planScale, templateId, planTitle, scaleFactorNote,
-    includeCoordinateSchedule, planOffsetXmm, planOffsetYmm, drawingLayers, sheetText, projectStatus
+    includeCoordinateSchedule, showCoordinateGrid, planOffsetXmm, planOffsetYmm, drawingLayers, sheetText, projectStatus
   ]);
 
   const sheetTextSvgPoint = event => {
@@ -1603,10 +1617,10 @@ export default function App() {
 
   const downloadPlanPdf = async () => {
     try {
-      if (!planModel || planModel.error) throw new Error(planModel?.error ?? 'Valid parcel coordinates are required.');
+      if (!exportModel || exportModel.error) throw new Error(exportModel?.error ?? 'Valid parcel coordinates are required.');
       const fonts = await loadPdfFonts();
-      if (!confirmPdfTextLoss(planModel, fonts)) { setMessage('PDF export cancelled. Edit the text that cannot be printed exactly, then export again.'); return; }
-      const bytes = buildSurveyPlanPdf(planModel, { fonts: fonts ?? undefined });
+      if (!confirmPdfTextLoss(exportModel, fonts)) { setMessage('PDF export cancelled. Edit the text that cannot be printed exactly, then export again.'); return; }
+      const bytes = buildSurveyPlanPdf(exportModel, { fonts: fonts ?? undefined });
       const blob = new Blob([bytes], { type: 'application/pdf' });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
@@ -1925,9 +1939,9 @@ export default function App() {
                   <strong>Vector PDF <small>survey-plan draft</small></strong>
                   <label>Paper size<select value={pageSize} onChange={event => changePaperSize(event.target.value)}>{Object.entries(SURVEY_PAGE_SIZES_MM).map(([key, size]) => <option key={key} value={key}>{key.replace('-landscape', '')} {key.endsWith('-landscape') ? 'landscape' : 'portrait'} · {size.width} × {size.height} mm</option>)}</select></label>
                   <label>Plot scale<select value={planScale} onChange={event => setPlanScale(event.target.value)}><option value="auto">Auto fit (best scale)</option>{PLOT_SCALE_OPTIONS.map(value => <option key={value} value={value}>1:{value}</option>)}</select></label>
-                  {scaleNotice && <small className={planModel?.noFit ? 'export-warning' : 'export-note'}>{scaleNotice}</small>}
+                  {scaleNotice && <small className={exportModel?.noFit ? 'export-warning' : 'export-note'}>{scaleNotice}</small>}
                   {planModel?.error && <small className="export-warning">{planModel.error}</small>}
-                  <button type="button" className="button primary" onClick={() => { closeExportMenu(); downloadPlanPdf(); }} disabled={!planModel || !!planModel.error || !planModel.fit?.fits}>Download vector PDF</button>
+                  <button type="button" className="button primary" onClick={() => { closeExportMenu(); downloadPlanPdf(); }} disabled={!exportReady}>Download vector PDF</button>
                   <small>More PDF options (title block, template, sheet text, offsets) are in Plan layout.</small>
                 </section>
                 <section>
@@ -2200,6 +2214,7 @@ export default function App() {
                 <label>Horizontal page shift (mm)<input type="number" step="0.5" value={planOffsetXmm} onChange={event => setPlanOffsetXmm(event.target.value)} /></label>
                 <label>Vertical page shift (mm)<input type="number" step="0.5" value={planOffsetYmm} onChange={event => setPlanOffsetYmm(event.target.value)} /></label>
                 <label className="plan-checkbox"><input type="checkbox" checked={includeCoordinateSchedule} onChange={event => setIncludeCoordinateSchedule(event.target.checked)} /> Include coordinate schedule on PDF</label>
+                <label className="plan-checkbox"><input type="checkbox" checked={showCoordinateGrid} onChange={event => setShowCoordinateGrid(event.target.checked)} /> Show Easting / Northing grid on the sheet{planModel?.gridInterval ? ' (every ' + planModel.gridInterval + ' ' + unit + ')' : ''}</label>
               </div>
               <section className="sheet-text-editor">
                 <div className="sheet-text-heading"><strong>Custom sheet text</strong><small>Paper-space labels · position in millimetres</small></div>
@@ -2223,16 +2238,17 @@ export default function App() {
               {planModel?.error && <p className="error-text">{planModel.error}</p>}
               {planModel && !planModel.error && (
                 <div className={planModel.fit.fits ? 'plan-fit-status fit' : 'plan-fit-status no-fit'}>
-                  <strong>{planModel.fit.fits ? (planModel.pageSizeAdjusted ? 'Sheet changed to ' + planModel.fittedPageSize.replace('-landscape', ' landscape') + ' at 1:' + planModel.fittedScale : planModel.autoFit ? 'Auto fit: scale 1:' + planModel.fittedScale : planModel.scaleAdjusted ? 'Scale adjusted to 1:' + planModel.fittedScale + ' to fit' : 'Scale fits the sheet') : 'Plan does not fit this sheet at any standard scale'}</strong>
+                  <strong>{planModel.fit.fits ? (planModel.autoFit ? 'Auto fit: scale 1:' + planModel.fittedScale : 'Scale fits the sheet') : (exportReady ? 'Chosen scale does not fit: shown at true size; export will use 1:' + exportModel.scale : 'Plan does not fit this sheet at any standard scale')}</strong>
                   <span>Geometry at 1:{planModel.scale}: {planModel.fit.drawnWidthMm.toFixed(1)} × {planModel.fit.drawnHeightMm.toFixed(1)} mm</span>
                   <span>Available drawing area: {planModel.fit.availableWidthMm.toFixed(1)} × {planModel.fit.availableHeightMm.toFixed(1)} mm</span>
                   <span>Page shift: X {planModel.fit.offsetXmm.toFixed(1)} mm · Y {planModel.fit.offsetYmm.toFixed(1)} mm</span>
                   {includeCoordinateSchedule && <span>Coordinate schedule: {planModel.schedule.fits ? points.length + ' points in ' + planModel.schedule.groups + ' column group(s)' : 'The sheet schedule supports up to 30 points.'}</span>}
                   {!planModel.fit.xFits || !planModel.fit.yFits ? <span>Geometry is outside the drawing frame. Adjust the page shifts, use a larger sheet or landscape, or select a smaller plotted scale.</span> : null}
                   {scaleNotice && <span>{scaleNotice}</span>}
+                  {exportAdjusted && exportReady && <button type="button" className="button secondary" onClick={applyExportFit}>Use 1:{exportModel.scale}{exportModel.pageSizeAdjusted ? ' on ' + exportModel.fittedPageSize.replace('-landscape', ' landscape') : ''}</button>}
                 </div>
               )}
-              <div className="plan-preview-actions"><button className="button secondary" onClick={saveCurrentProject}>Pend / Save draft</button><button className="button primary" onClick={downloadPlanPdf} disabled={!planModel || !!planModel.error || !planModel.fit?.fits}>Export vector PDF</button><small>Print at 100% / Actual size. Do not select “Fit to page”.</small></div>
+              <div className="plan-preview-actions"><button className="button secondary" onClick={saveCurrentProject}>Pend / Save draft</button><button className="button primary" onClick={downloadPlanPdf} disabled={!exportReady}>Export vector PDF</button><small>Print at 100% / Actual size. Do not select “Fit to page”.</small></div>
             </section>
             <section className="panel coordinate-schedule-editor">
               <div className="panel-heading"><div><strong>Coordinate schedule</strong><small>Original entered point coordinates · {points.length} vertices</small></div><span className="live-pill">{includeCoordinateSchedule ? 'Included in PDF' : 'Preview only'}</span></div>
@@ -2246,7 +2262,7 @@ export default function App() {
               <p className="subtle-text">The schedule uses the coordinates currently entered in the project. It does not transform, adjust or correct them.</p>
             </section>
             <section className="panel plan-preview-panel">
-              <div className="panel-heading"><div><strong>Survey plan sheet preview</strong><small>{effectivePageSize.replace('-landscape', '')} {effectivePageSize.endsWith('-landscape') ? 'landscape' : 'portrait'} · millimetre page model · grid north</small></div><span className="live-pill">{planModel && !planModel.error ? '1:' + effectiveScale + (planModel.autoFit ? ' auto' : planModel.scaleAdjusted ? ' adjusted' : '') : '1:' + planScale}</span></div>
+              <div className="panel-heading"><div><strong>Survey plan sheet preview</strong><small>{(planModel?.fittedPageSize ?? pageSize).replace('-landscape', '')} {(planModel?.fittedPageSize ?? pageSize).endsWith('-landscape') ? 'landscape' : 'portrait'} · millimetre page model · grid north</small></div><span className="live-pill">{planModel && !planModel.error ? '1:' + planModel.scale + (planModel.autoFit ? ' auto' : '') : '1:' + planScale}</span></div>
               {planSvgMarkup ? <div className="plan-preview-canvas sheet-text-drag-canvas" role="group" aria-label="Interactive survey plan sheet preview. Drag custom text to reposition it." onPointerDown={startSheetTextDrag} onPointerMove={moveSheetTextDrag} onPointerUp={endSheetTextDrag} onPointerCancel={endSheetTextDrag} dangerouslySetInnerHTML={{ __html: planSvgMarkup }} /> : <p className="subtle-text">Resolve the coordinate inputs to generate the plan sheet preview.</p>}
               <p className="plan-review-note">Draft layout only. It does not create a professional signature, SURCON seal or certification. Confirm the jurisdiction-specific title block, coordinate reference, calculations and all annotations with the responsible licensed surveyor before use.</p>
             </section>
@@ -2334,7 +2350,7 @@ export default function App() {
               <div className="cloud-actions cloud-file-actions">
                 <button type="button" className="button secondary" disabled={cloudStatus !== 'connected' || cloudBusy || !cloudSelectedProjectId} onClick={pullSelectedCloudProject}>Download selected cloud project</button>
                 <button type="button" className="button secondary" disabled={cloudStatus !== 'connected' || cloudBusy || !activeProjectId} onClick={uploadCurrentBackupToCloud}>Back up current project JSON</button>
-                <button type="button" className="button secondary" disabled={cloudStatus !== 'connected' || cloudBusy || !activeProjectId || !planModel || !!planModel.error || !planModel.fit?.fits} onClick={uploadCurrentPdfToCloud}>Upload current draft PDF</button>
+                <button type="button" className="button secondary" disabled={cloudStatus !== 'connected' || cloudBusy || !activeProjectId || !exportReady || !exportModel?.fit?.fits} onClick={uploadCurrentPdfToCloud}>Upload current draft PDF</button>
                 <button type="button" className="button secondary" disabled={cloudStatus !== 'connected' || cloudBusy || !cloudSelectedProjectId} onClick={() => refreshCloudFiles().catch(error => setCloudError(error.message))}>Refresh files</button>
               </div>
               <div className="cloud-files-list">
@@ -2359,7 +2375,7 @@ export default function App() {
               <div className="saved-project-list">{savedProjects.map(project => <div className="saved-project-row" key={project.id}>
                 <div><strong>{project.name}</strong><small>{(project.status ?? 'in-progress').toUpperCase()} · {project.pointCount} coordinate points · Updated {new Date(project.updatedAt).toLocaleString()}</small></div>
                 <div className="saved-project-actions">
-                  <button className="button secondary" onClick={() => { setSelectedProjectId(project.id); getProject(project.id).then(record => { setActiveProjectId(record.id); setProjectName(record.name); setProjectStatus(record.status ?? 'in-progress'); setUnit(record.unit); setCrs(record.crs); setCrsConfirmed(record.crsConfirmed); setPoints(record.points); replaceAnnotationState(record.annotations ?? []); setDrawingLayers(normalizeDrawingLayers(record.layers)); setSheetText(Array.isArray(record.sheetText) ? record.sheetText : []); setSelectedSheetTextId(''); setPlanDetails({ ...EMPTY_PLAN_DETAILS, ...(record.planDetails ?? {}) }); setPageSize(record.pageSize ?? 'A4'); setPlanScale(String(record.planScale ?? 500)); setTemplateId(record.templateId ?? 'standard'); setPlanTitle(record.planTitle ?? 'SURVEY PLAN'); setScaleFactorNote(record.scaleFactorNote ?? ''); setIncludeCoordinateSchedule(record.includeCoordinateSchedule !== false); setPlanOffsetXmm(String(record.planOffsetXmm ?? 0)); setPlanOffsetYmm(String(record.planOffsetYmm ?? 0)); setMessage('Opened local project: ' + record.name + '.'); }).catch(error => setMessage(error.message)); }}>Open</button>
+                  <button className="button secondary" onClick={() => { setSelectedProjectId(project.id); getProject(project.id).then(record => { setActiveProjectId(record.id); setProjectName(record.name); setProjectStatus(record.status ?? 'in-progress'); setUnit(record.unit); setCrs(record.crs); setCrsConfirmed(record.crsConfirmed); setPoints(record.points); replaceAnnotationState(record.annotations ?? []); setDrawingLayers(normalizeDrawingLayers(record.layers)); setSheetText(Array.isArray(record.sheetText) ? record.sheetText : []); setSelectedSheetTextId(''); setPlanDetails({ ...EMPTY_PLAN_DETAILS, ...(record.planDetails ?? {}) }); setPageSize(record.pageSize ?? 'A4'); setPlanScale(String(record.planScale ?? 500)); setTemplateId(record.templateId ?? 'standard'); setPlanTitle(record.planTitle ?? 'SURVEY PLAN'); setScaleFactorNote(record.scaleFactorNote ?? ''); setIncludeCoordinateSchedule(record.includeCoordinateSchedule !== false); setShowCoordinateGrid(record.showCoordinateGrid !== false); setPlanOffsetXmm(String(record.planOffsetXmm ?? 0)); setPlanOffsetYmm(String(record.planOffsetYmm ?? 0)); setMessage('Opened local project: ' + record.name + '.'); }).catch(error => setMessage(error.message)); }}>Open</button>
                   <button className="button danger" onClick={async () => { if (!window.confirm('Delete ' + project.name + ' from this browser?')) return; await deleteProject(project.id); if (activeProjectId === project.id) setActiveProjectId(null); setSavedProjects(await listProjects()); setMessage('Project deleted.'); }}>Delete</button>
                 </div>
               </div>)}</div>}

@@ -909,3 +909,45 @@ test('larger-drawing scales (1:10 to 1:75) are offered, selectable, auto-fit cho
   const sheetText = readFileSync(new URL('./App.jsx', import.meta.url), 'utf8');
   assert.equal((sheetText.match(/PLOT_SCALE_OPTIONS\.map/g) ?? []).length, 2);
 });
+
+test('sheet shows labelled Easting/Northing grid at true positions and can be switched off', () => {
+  const pts = [[500003, 760004], [500063, 760004], [500063, 760064], [500003, 760064]].map(([e, n], i) => ({ id: String(i + 1), easting: e, northing: n }));
+  const on = createSurveyPlanModel({ points: pts, pageSize: 'A3', scale: 500, includeCoordinateSchedule: false });
+  assert.ok(on.gridInterval > 0);
+  assert.ok(on.gridInterval * 1000 / 500 >= 25, 'spacing at least 25 mm');
+  const texts = on.commands.filter(c => c.type === 'text');
+  const eLabels = texts.filter(c => / E$/.test(c.text)).map(c => ({ value: Number(c.text.replace(' E', '')), x: c.x }));
+  const nLabels = texts.filter(c => / N$/.test(c.text) && c.rotation === 90).map(c => ({ value: Number(c.text.replace(' N', '')), y: c.y }));
+  assert.ok(eLabels.length >= 2 && nLabels.length >= 2);
+  const mm = 1000 / 500;
+  const [a, b] = eLabels;
+  assert.ok(Math.abs((b.x - a.x) - (b.value - a.value) * mm) < 1e-6);
+  const [c, d] = nLabels;
+  assert.ok(Math.abs((d.y - c.y) - (d.value - c.value) * mm) < 1e-6);
+  assert.ok(eLabels.every(l => l.value % on.gridInterval === 0));
+  assert.ok(on.commands.some(cmd => cmd.type === 'line' && cmd.stroke === '#8da2ad'));
+  const off = createSurveyPlanModel({ points: pts, pageSize: 'A3', scale: 500, includeCoordinateSchedule: false, showCoordinateGrid: false });
+  assert.equal(off.gridInterval, null);
+  assert.ok(!off.commands.some(cmd => cmd.type === 'text' && / [EN]$/.test(cmd.text)));
+  // Grid never blocks the fit or the PDF at any sheet/scale.
+  for (const scale of [10, 100, 500, 5000, 50000]) {
+    const model = createSurveyPlanModel({ points: pts, pageSize: 'A1', scale, includeCoordinateSchedule: false });
+    if (model.fit.fits) assert.doesNotThrow(() => buildSurveyPlanPdf(model));
+  }
+});
+
+test('preview uses the exact chosen scale while export falls back to a fitting scale; grid toggle is persisted', async () => {
+  const source = readFileSync(new URL('./App.jsx', import.meta.url), 'utf8');
+  assert.match(source, /planScale === 'auto' \? createFittedSurveyPlanModel\(planOptions\) : createSurveyPlanModel\(planOptions\)/);
+  assert.match(source, /const exportModel = useMemo/);
+  assert.match(source, /disabled=\{!exportReady\}/);
+  assert.match(source, /setShowCoordinateGrid\(record\.showCoordinateGrid !== false\)/);
+  const { createProjectRecord } = await import('./project-store.mjs');
+  assert.equal(createProjectRecord({ id: 'g', name: 'g', points: [], annotations: [], showCoordinateGrid: false }).showCoordinateGrid, false);
+  assert.equal(createProjectRecord({ id: 'g', name: 'g', points: [], annotations: [] }).showCoordinateGrid, true);
+  // The chosen scale changes the drawn size one-to-one when it fits.
+  const pts = square(40);
+  const w = scale => createSurveyPlanModel({ points: pts, pageSize: 'A3', scale, includeCoordinateSchedule: false }).fit.drawnWidthMm;
+  assert.ok(Math.abs(w(250) - 2 * w(500)) < 1e-9);
+  assert.ok(Math.abs(w(500) - 2 * w(1000)) < 1e-9);
+});
