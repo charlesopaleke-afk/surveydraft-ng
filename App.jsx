@@ -34,6 +34,7 @@ import { createPdfFont } from './pdf-font.mjs';
 import { createSurveyPlanModel, renderSurveyPlanSvg, buildSurveyPlanPdf, describePdfTextLoss, SURVEY_PLAN_TEMPLATES, SURVEY_PAGE_SIZES_MM, createFittedSurveyPlanModel, PLOT_SCALE_OPTIONS } from './survey-plan.mjs';
 import { createSheetText, detectSheetTextCollisions } from './sheet-text.mjs';
 import WelcomeScreen from './WelcomeScreen.jsx';
+import AuthPanel from './AuthPanel.jsx';
 import { isStandaloneDisplay, isIosDevice, installHint } from './pwa-install.mjs';
 import { buildDxf } from './dxf.mjs';
 import { buildKml } from './kml.mjs';
@@ -58,8 +59,8 @@ import {
   listCloudFiles,
   uploadCloudFile,
   downloadCloudFile,
-  cloudLoginUrl,
-  cloudLogoutUrl
+  signOutAccount,
+  saveAccountProfile
 } from './cloud-sync.mjs';
 
 const SAMPLE_POINTS = [
@@ -686,7 +687,7 @@ export default function App() {
   const [cloudSelectedProjectId, setCloudSelectedProjectId] = useState('');
   const [cloudFiles, setCloudFiles] = useState([]);
   const [cloudBusy, setCloudBusy] = useState(false);
-  const [cloudNotice, setCloudNotice] = useState('Checking Cloudflare Access and cloud storage…');
+  const [cloudNotice, setCloudNotice] = useState('Checking your sign-in and cloud storage…');
   const [cloudError, setCloudError] = useState('');
   const fileInput = useRef(null);
   const backupInput = useRef(null);
@@ -1007,15 +1008,42 @@ export default function App() {
     return files;
   };
 
+  const signOut = async () => {
+    try { await signOutAccount(); } catch { /* The local view is cleared either way. */ }
+    setCloudUser(null); setCloudProjects([]); setCloudFiles([]); setCloudSelectedProjectId('');
+    setCloudStatus('signed-out'); setCloudError(''); setCloudNotice('Signed out.');
+  };
+
+  const SURVEYOR_PROFILE_KEYS = ['surveyorName', 'surveyorRegistration', 'surveyorAddress', 'surveyorPhone', 'surveyorEmail'];
+  const saveSurveyorProfile = async () => {
+    setCloudBusy(true); setCloudError('');
+    try {
+      const profile = Object.fromEntries(SURVEYOR_PROFILE_KEYS.map(key => [key, planDetails[key] ?? '']));
+      const result = await saveAccountProfile(profile, planDetails.surveyorName || undefined);
+      setCloudUser(result.user);
+      setCloudNotice('Surveyor details saved to your profile. They fill new plans automatically when you sign in.');
+    } catch (error) { setCloudError(error.message); setCloudNotice(error.message); }
+    setCloudBusy(false);
+  };
+
   const refreshCloudSession = async () => {
     setCloudStatus('checking');
     setCloudError('');
     try {
       const payload = await getCurrentUser();
       setCloudUser(payload.user ?? null);
+      const profile = payload.user?.profile;
+      if (profile) {
+        // Fill only empty surveyor fields so nothing typed on this plan is overwritten.
+        setPlanDetails(previous => {
+          const next = { ...previous };
+          for (const key of SURVEYOR_PROFILE_KEYS) if (!String(previous[key] ?? '').trim() && profile[key]) next[key] = profile[key];
+          return next;
+        });
+      }
       await refreshCloudProjects();
       setCloudStatus('connected');
-      setCloudNotice('Authenticated with Cloudflare Access. Cloud projects and private file storage are ready.');
+      setCloudNotice('Signed in. Your cloud projects and private file storage are ready.');
     } catch (error) {
       setCloudUser(null);
       setCloudProjects([]);
@@ -1893,7 +1921,7 @@ export default function App() {
   return (
     <div className="app-shell">
       {cloudStatus !== 'connected' && cloudStatus !== 'checking' && !welcomeDismissed && (
-        <WelcomeScreen status={cloudStatus} onSignIn={() => window.location.assign(cloudLoginUrl())} onContinue={dismissWelcome} />
+        <WelcomeScreen status={cloudStatus} onSignedIn={async () => { await refreshCloudSession(); dismissWelcome(); }} onContinue={dismissWelcome} />
       )}
       <aside className="sidebar">
         <div className="brand">
@@ -1912,7 +1940,7 @@ export default function App() {
           {installInfo && (installInfo.kind === 'prompt'
             ? <button type="button" className="install-button" onClick={installApp}>⤓ {installInfo.text}</button>
             : <small className="install-hint">{installInfo.text}</small>)}
-          <div className="local-status"><span className={'status-dot ' + (cloudStatus === 'connected' ? 'online' : '')} /> {cloudStatus === 'connected' ? 'Cloudflare authenticated' : 'Browser draft session'} <small>{cloudStatus === 'connected' ? (cloudUser?.email ?? 'Signed in') : 'Cloud sync status: ' + cloudStatus}</small></div>
+          <div className="local-status"><span className={'status-dot ' + (cloudStatus === 'connected' ? 'online' : '')} /> {cloudStatus === 'connected' ? 'Signed in' : 'Browser draft session'} <small>{cloudStatus === 'connected' ? (cloudUser?.email ?? 'Signed in') : 'Cloud sync status: ' + cloudStatus}</small></div>
           <div className="sidebar-foot">SurveyDraft NG · Development build</div>
         </div>
       </aside>
@@ -2286,7 +2314,7 @@ export default function App() {
           <>
             <section className="panel cloud-account-panel">
               <div className="panel-heading">
-                <div><strong>Cloudflare Access login</strong><small>Private workspace · sign-in restricted to your verified Cloudflare account email</small></div>
+                <div><strong>Your account</strong><small>Sign in with an emailed code · your projects and surveyor profile are private to you</small></div>
                 <span className={'cloud-status-pill ' + cloudStatus}>
                   {cloudStatus === 'connected' ? 'Authenticated' :
                     cloudStatus === 'checking' ? 'Checking…' :
@@ -2296,20 +2324,28 @@ export default function App() {
               </div>
               <div className="cloud-account-body">
                 <div>
-                  <strong>{cloudUser?.email ?? 'No active Cloudflare session'}</strong>
+                  <strong>{cloudUser?.email ?? 'Not signed in'}</strong>
                   <small>{cloudStatus === 'connected'
-                    ? 'Your identity is verified by Cloudflare Access. Your cloud records are isolated by this account identity.'
-                    : cloudError || 'Checking your Cloudflare Access session.'}</small>
+                    ? 'Your cloud projects and files belong to this account only. Other users cannot see them.'
+                    : cloudError || 'Checking your session.'}</small>
                 </div>
                 <div className="cloud-actions">
-                  {cloudStatus === 'connected'
-                    ? <button type="button" className="button secondary" onClick={() => window.location.assign(cloudLogoutUrl())}>Sign out</button>
-                    : <button type="button" className="button primary" onClick={() => window.location.assign(cloudLoginUrl())}>Sign in with Cloudflare</button>}
+                  {cloudStatus === 'connected' && <button type="button" className="button secondary" onClick={signOut}>Sign out</button>}
                   <button type="button" className="button secondary" disabled={cloudBusy || cloudStatus === 'checking'} onClick={refreshCloudSession}>Check connection</button>
                 </div>
               </div>
+              {(cloudStatus === 'signed-out' || cloudStatus === 'error') && (
+                <AuthPanel className="auth-panel cloud-auth" onSignedIn={refreshCloudSession} />
+              )}
+              {cloudStatus === 'connected' && cloudUser?.profile && (
+                <div className="cloud-profile">
+                  <strong>Surveyor profile{cloudUser.name ? ' · ' + cloudUser.name : ''}</strong>
+                  <small>Saves the surveyor name, registration, address, phone and email from Sheet setup to your account, so they fill new plans on any device.</small>
+                  <button type="button" className="button secondary" disabled={cloudBusy} onClick={saveSurveyorProfile}>Save current surveyor details to my profile</button>
+                </div>
+              )}
               {cloudStatus === 'connected' && <p className="success-text">Your session is active. Cloud project records and uploaded files are private to your authenticated identity.</p>}
-              {cloudStatus === 'setup-required' && <p className="error-text">Cloudflare Access environment settings are not configured. The app will keep cloud APIs locked until authentication is ready.</p>}
+              {cloudStatus === 'setup-required' && <p className="error-text">Sign-in is not available right now.</p>}
               {cloudError && cloudStatus !== 'connected' && <p className="error-text">{cloudError}</p>}
             </section>
 

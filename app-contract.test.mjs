@@ -264,14 +264,14 @@ test('saved project list hydrates from IndexedDB when the app starts', () => {
 });
 
 
-test('Cloudflare sync workspace exposes authenticated login, local-to-cloud sync and remote restore', () => {
+test('Cloud sync workspace exposes account sign-in, local-to-cloud sync and remote restore', () => {
   assert.match(app, /activeTab === 'cloud'/);
-  assert.match(app, /Cloudflare Access login/);
+  assert.match(app, /<AuthPanel/);
   assert.match(app, /syncCurrentProjectToCloud/);
   assert.match(app, /syncAllLocalProjectsToCloud/);
   assert.match(app, /pullSelectedCloudProject/);
-  assert.match(app, /cloudLoginUrl\(\)/);
-  assert.match(app, /cloudLogoutUrl\(\)/);
+  assert.match(app, /signOutAccount\(\)/);
+  assert.match(app, /saveAccountProfile\(/);
 });
 
 test('Cloud project updates only overwrite the cloud copy this device last synchronised', () => {

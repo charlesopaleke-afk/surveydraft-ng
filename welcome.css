@@ -34,3 +34,17 @@
 @media(max-width:900px){.welcome-body{grid-template-columns:1fr}.welcome-card{order:-1}.welcome-art{display:none}.welcome-list{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){.welcome-primary,.welcome-secondary{transition:none}}
 @media print{.welcome{display:none!important}}
+.auth-panel{display:grid;gap:12px}
+.auth-panel label{display:grid;gap:5px;color:#c3d6da;font:600 12px 'DM Sans',sans-serif}
+.auth-panel label small{font-weight:400;opacity:.7}
+.auth-panel input{height:44px;border-radius:10px;border:1px solid rgba(159,216,230,.35);background:rgba(8,28,40,.7);color:#f2fbfa;padding:0 12px;font:500 15px 'DM Sans',sans-serif}
+.auth-panel input:focus{outline:2px solid #4fe3a4;outline-offset:1px}
+.auth-panel p{margin:0}
+.auth-error{color:#ffb4a2;font-size:13px}
+.auth-note{color:#9fb8be;font-size:12px;line-height:1.5}
+.auth-link{background:none;border:0;color:#9fd8e6;font:600 12.5px 'DM Sans',sans-serif;cursor:pointer;text-align:left;padding:2px 0}
+.auth-link:disabled{opacity:.5}
+.cloud-auth{max-width:420px}
+.cloud-auth.auth-panel label{color:inherit}
+.cloud-auth.auth-panel input{background:#fff;color:#102a33;border-color:#b8c9cf}
+.cloud-auth .auth-note,.cloud-auth .auth-link{color:#4a6b75}

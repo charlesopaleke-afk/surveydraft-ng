@@ -33,3 +33,32 @@ CREATE TABLE IF NOT EXISTS sync_events (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_sync_events_owner_created ON sync_events(owner_id, created_at DESC);
+
+-- User accounts (email one-time code sign-in). Each user's projects and files are keyed by users.id.
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  email TEXT NOT NULL UNIQUE,
+  display_name TEXT NOT NULL DEFAULT '',
+  profile_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL,
+  last_login_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+CREATE TABLE IF NOT EXISTS login_codes (
+  id TEXT PRIMARY KEY,
+  email TEXT NOT NULL,
+  salt TEXT NOT NULL,
+  code_hash TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  ip_hash TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_login_codes_email ON login_codes(email, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_login_codes_ip ON login_codes(ip_hash, created_at DESC);

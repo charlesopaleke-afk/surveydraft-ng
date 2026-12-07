@@ -1,4 +1,5 @@
 import './welcome.css';
+import AuthPanel from './AuthPanel.jsx';
 
 // Original illustration: total station on a tripod sighting a prism pole over a
 // contoured site with a parcel traverse. Drawn for SurveyDraft NG; no third-party artwork.
@@ -93,7 +94,7 @@ const capabilities = [
   ['Works in the field', 'Installable and offline-ready. Your drafts stay in this browser until you sync.']
 ];
 
-export default function WelcomeScreen({ status, onSignIn, onContinue }) {
+export default function WelcomeScreen({ status, onSignedIn, onContinue }) {
   const checking = status === 'checking';
   return (
     <div className="welcome" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
@@ -115,15 +116,15 @@ export default function WelcomeScreen({ status, onSignIn, onContinue }) {
         <section className="welcome-card" aria-label="Sign in">
           <div className="welcome-card-head">
             <span className="welcome-lock" aria-hidden="true">◈</span>
-            <div><strong>Surveyor workspace</strong><small>Private cloud sync</small></div>
+            <div><strong>Surveyor workspace</strong><small>Your account &amp; cloud sync</small></div>
           </div>
-          <p>Sign in with your Cloudflare Access email to sync projects across devices. A one-time PIN is sent to your inbox; no password is stored here.</p>
-          <button type="button" className="welcome-primary" onClick={onSignIn} disabled={checking}>
-            {checking ? 'Checking session…' : 'Sign in with email PIN'}
-          </button>
+          <p>Create your account or sign in with just your email. We send a one-time code, so there is no password to remember. Your projects and surveyor details stay separate from everyone else's.</p>
+          {checking
+            ? <button type="button" className="welcome-primary" disabled>Checking session…</button>
+            : <AuthPanel onSignedIn={onSignedIn} />}
           <div className="welcome-divider"><span>or</span></div>
           <button type="button" className="welcome-secondary" onClick={onContinue}>Continue in this browser</button>
-          <small className="welcome-fine">Working locally needs no account. Cloud sync is limited to the workspace owner.</small>
+          <small className="welcome-fine">Working locally needs no account. An account adds private cloud sync across your devices.</small>
         </section>
       </div>
       <footer className="welcome-foot">Grid-coordinate drafting aid. Output is a draft until checked, signed and certified by a licensed surveyor.</footer>
