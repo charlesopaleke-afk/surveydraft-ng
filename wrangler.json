@@ -25,6 +25,7 @@
   ],
   "vars": {
     "ACCESS_TEAM_DOMAIN": "https://billowing-forest-47e3.cloudflareaccess.com",
-    "ACCESS_AUD": "14320ecc97a7a55a351ef86e975c2b810c93b6210028ab506155c8402cd8dcd0"
+    "ACCESS_AUD": "14320ecc97a7a55a351ef86e975c2b810c93b6210028ab506155c8402cd8dcd0",
+    "MAIL_FROM": "SurveyDraft NG <no-reply@peaksonsurveysolution.com>"
   }
 }
