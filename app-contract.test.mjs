@@ -256,7 +256,7 @@ test('Vite copies stable PWA shell files and versions the offline cache per buil
 
 test('saved project list hydrates from IndexedDB when the app starts', () => {
   const startupLoad = app.slice(app.indexOf('const refreshSavedProjects'), app.indexOf('const saveCurrentProject'));
-  assert.match(startupLoad, /useEffect\(\(\) => \{\s*let cancelled = false;\s*listProjects\(\)/);
+  assert.match(startupLoad, /useEffect\(\(\) => \{[\s\S]*?let cancelled = false;\s*listProjects\(\)/);
   assert.match(startupLoad, /setSavedProjects\(projects\)/);
   assert.match(startupLoad, /setStorageAvailable\(true\)/);
   assert.match(startupLoad, /return \(\) => \{ cancelled = true; \}/);

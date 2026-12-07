@@ -234,3 +234,7 @@ Set up once:
 4. To keep earlier projects, set `LEGACY_OWNER_EMAIL` (the owner's email) and `LEGACY_OWNER_ID` (the owner ID on existing `projects` rows). When that email signs up, the account takes over that ID.
 
 Local drafts live in each browser and are not tied to an account; only cloud sync is per account.
+
+### Separate workspaces
+
+Each signed-in account has its own local workspace on a device: its own browser database for drafts and its own cloud-sync baselines. Signing in or out clears the editor, so one account's data never stays on screen or autosaves into another. Signed-out use keeps its own workspace. If the device is offline at start-up, the last account verified on it stays active so field work continues. Signing out clears that remembered account but keeps the drafts for that account's next sign-in.

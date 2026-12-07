@@ -1,3 +1,5 @@
+import { workspaceSuffix } from './workspace.mjs';
+
 export class CloudApiError extends Error {
   constructor(message, { status = 0, code = 'CLOUD_API_ERROR', details = {} } = {}) {
     super(message);
@@ -153,11 +155,12 @@ export function cloudLogoutUrl() {
 // current timestamp. That only protects newer cloud edits if expectedUpdatedAt is
 // the timestamp this device last synchronised, NOT a value fetched just before
 // writing. The baseline is therefore remembered per project on this device.
-const BASELINE_STORAGE_KEY = 'surveydraft-ng-cloud-baselines-v1';
+const BASELINE_BASE_KEY = 'surveydraft-ng-cloud-baselines-v1';
+const baselineKey = () => BASELINE_BASE_KEY + workspaceSuffix();
 
 function readBaselines(storage) {
   try {
-    const parsed = JSON.parse(storage?.getItem(BASELINE_STORAGE_KEY) ?? '{}');
+    const parsed = JSON.parse(storage?.getItem(baselineKey()) ?? '{}');
     return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
   } catch {
     return {};
@@ -174,7 +177,7 @@ export function setCloudBaseline(projectId, serverUpdatedAt, storage = globalThi
   try {
     const baselines = readBaselines(storage);
     baselines[String(projectId)] = serverUpdatedAt;
-    storage?.setItem(BASELINE_STORAGE_KEY, JSON.stringify(baselines));
+    storage?.setItem(baselineKey(), JSON.stringify(baselines));
   } catch {
     // Storage may be unavailable (private mode). Without a baseline the next sync
     // falls back to the stricter conflict path rather than overwriting.
@@ -185,7 +188,7 @@ export function clearCloudBaseline(projectId, storage = globalThis.localStorage)
   try {
     const baselines = readBaselines(storage);
     delete baselines[String(projectId)];
-    storage?.setItem(BASELINE_STORAGE_KEY, JSON.stringify(baselines));
+    storage?.setItem(baselineKey(), JSON.stringify(baselines));
   } catch { /* nothing to clear */ }
 }
 
