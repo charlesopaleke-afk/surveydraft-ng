@@ -35,6 +35,7 @@ import { createSurveyPlanModel, renderSurveyPlanSvg, buildSurveyPlanPdf, describ
 import { createSheetText, detectSheetTextCollisions } from './sheet-text.mjs';
 import WelcomeScreen from './WelcomeScreen.jsx';
 import AuthPanel from './AuthPanel.jsx';
+import { setWorkspace, getWorkspace, rememberLastUser, lastUserHint } from './workspace.mjs';
 import { isStandaloneDisplay, isIosDevice, installHint } from './pwa-install.mjs';
 import { buildDxf } from './dxf.mjs';
 import { buildKml } from './kml.mjs';
@@ -668,7 +669,9 @@ export default function App() {
   const parcelGestureRef = useRef(null);
   const [placing, setPlacing] = useState(false);
   const [pendingPoints, setPendingPoints] = useState([]);
+  const activeProjectIdRef = useRef(null);
   const [activeProjectId, setActiveProjectId] = useState(null);
+  activeProjectIdRef.current = activeProjectId;
   const [autoSaveStatus, setAutoSaveStatus] = useState('not-saved');
   const [autoSaveError, setAutoSaveError] = useState('');
   const [savedProjects, setSavedProjects] = useState([]);
@@ -683,6 +686,7 @@ export default function App() {
     setWelcomeDismissed(true);
   };
   const [cloudUser, setCloudUser] = useState(null);
+  const [workspaceKey, setWorkspaceKey] = useState('guest');
   const [cloudProjects, setCloudProjects] = useState([]);
   const [cloudSelectedProjectId, setCloudSelectedProjectId] = useState('');
   const [cloudFiles, setCloudFiles] = useState([]);
@@ -1008,8 +1012,27 @@ export default function App() {
     return files;
   };
 
+  // Switch the local workspace to the verified account (or to signed-out use). The editor is
+  // cleared so nothing from one account stays on screen or is autosaved into another.
+  // Unsaved scratch work is kept only when signing in from a signed-out session.
+  const enterWorkspace = userId => {
+    const next = userId ? String(userId) : null;
+    if (getWorkspace() === next) return;
+    const carryScratch = getWorkspace() === null && next !== null && !activeProjectIdRef.current;
+    setWorkspace(next);
+    setWorkspaceKey(next ?? 'guest');
+    setSavedProjects([]);
+    setCloudProjects([]); setCloudFiles([]); setCloudSelectedProjectId('');
+    if (!carryScratch) {
+      resetEditor();
+      setMessage(next ? 'Opened your account workspace.' : 'Signed out. Showing the signed-out workspace.');
+    }
+  };
+
   const signOut = async () => {
     try { await signOutAccount(); } catch { /* The local view is cleared either way. */ }
+    rememberLastUser(null);
+    enterWorkspace(null);
     setCloudUser(null); setCloudProjects([]); setCloudFiles([]); setCloudSelectedProjectId('');
     setCloudStatus('signed-out'); setCloudError(''); setCloudNotice('Signed out.');
   };
@@ -1032,6 +1055,8 @@ export default function App() {
     try {
       const payload = await getCurrentUser();
       setCloudUser(payload.user ?? null);
+      rememberLastUser(payload.user?.id);
+      enterWorkspace(payload.user?.id);
       const profile = payload.user?.profile;
       if (profile) {
         // Fill only empty surveyor fields so nothing typed on this plan is overwritten.
@@ -1048,6 +1073,13 @@ export default function App() {
       setCloudUser(null);
       setCloudProjects([]);
       setCloudFiles([]);
+      if (error.code === 'NETWORK_ERROR') {
+        // Offline: keep using the last verified account's local workspace on this device.
+        enterWorkspace(lastUserHint());
+      } else {
+        rememberLastUser(null);
+        enterWorkspace(null);
+      }
       if (error.code === 'AUTH_NOT_CONFIGURED') {
         setCloudStatus('setup-required');
       } else if (error.code === 'AUTH_REQUIRED' || error.code === 'INVALID_ACCESS_TOKEN') {
@@ -1157,7 +1189,7 @@ export default function App() {
     } catch (error) {
       setCloudError(error.message);
       setCloudNotice(error.message);
-      if (error.code === 'AUTH_REQUIRED' || error.code === 'INVALID_ACCESS_TOKEN') setCloudStatus('signed-out');
+      if (error.code === 'AUTH_REQUIRED' || error.code === 'INVALID_ACCESS_TOKEN') { setCloudStatus('signed-out'); rememberLastUser(null); enterWorkspace(null); }
       setMessage('Cloud sync stopped: ' + error.message);
     } finally {
       setCloudBusy(false);
@@ -1328,6 +1360,8 @@ export default function App() {
   }, [cloudStatus, cloudSelectedProjectId]);
 
   useEffect(() => {
+    // Wait for the sign-in check so one account's drafts are never listed under another.
+    if (cloudStatus === 'checking') { setSavedProjects([]); return undefined; }
     let cancelled = false;
     listProjects()
       .then(projects => {
@@ -1341,7 +1375,16 @@ export default function App() {
         setMessage('Could not load saved projects: ' + error.message);
       });
     return () => { cancelled = true; };
-  }, []);
+  }, [workspaceKey, cloudStatus === 'checking']);
+
+  const resetEditor = () => {
+    setActiveProjectId(null); setSelectedProjectId(''); setProjectStatus('in-progress');
+    setProjectName('Untitled survey project'); setPoints([]); replaceAnnotationState([]);
+    setDrawingLayers(normalizeDrawingLayers()); setSheetText([]); setSelectedSheetTextId('');
+    setPlanDetails({ ...EMPTY_PLAN_DETAILS });
+    setPageSize('A4'); setPlanScale('500'); setTemplateId('standard'); setPlanTitle('SURVEY PLAN');
+    setScaleFactorNote(''); setIncludeCoordinateSchedule(true); setShowCoordinateGrid(false); setPlanOffsetXmm('0'); setPlanOffsetYmm('0');
+  };
 
   const startNewProject = async () => {
     if (activeProjectId || points.length || annotations.length || sheetText.length || projectName !== 'Untitled survey project') {
@@ -1350,12 +1393,7 @@ export default function App() {
         await refreshSavedProjects();
       } catch (error) { setMessage('Could not preserve the current project before starting a new one: ' + error.message); return; }
     }
-    setActiveProjectId(null); setSelectedProjectId(''); setProjectStatus('in-progress');
-    setProjectName('Untitled survey project'); setPoints([]); replaceAnnotationState([]);
-    setDrawingLayers(normalizeDrawingLayers()); setSheetText([]); setSelectedSheetTextId('');
-    setPlanDetails({ ...EMPTY_PLAN_DETAILS });
-    setPageSize('A4'); setPlanScale('500'); setTemplateId('standard'); setPlanTitle('SURVEY PLAN');
-    setScaleFactorNote(''); setIncludeCoordinateSchedule(true); setShowCoordinateGrid(true); setPlanOffsetXmm('0'); setPlanOffsetYmm('0');
+    resetEditor();
     setMessage('New project started. The previous project was preserved as a draft.');
   };
 

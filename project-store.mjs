@@ -1,7 +1,8 @@
 import { normalizeDrawingLayers } from './drawing.mjs';
 import { createSheetText } from './sheet-text.mjs';
+import { workspaceSuffix } from './workspace.mjs';
 
-const DATABASE_NAME = 'surveydraft-ng-local';
+const DATABASE_BASE_NAME = 'surveydraft-ng-local';
 const DATABASE_VERSION = 1;
 const STORE_NAME = 'projects';
 
@@ -81,7 +82,7 @@ function openDatabase() {
     return Promise.reject(new Error('IndexedDB is not available in this browser context. Open the app over HTTPS or localhost.'));
   }
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DATABASE_NAME, DATABASE_VERSION);
+    const request = indexedDB.open(DATABASE_BASE_NAME + workspaceSuffix(), DATABASE_VERSION);
     request.onupgradeneeded = () => {
       const database = request.result;
       if (!database.objectStoreNames.contains(STORE_NAME)) {

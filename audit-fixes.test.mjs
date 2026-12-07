@@ -951,3 +951,41 @@ test('preview uses the exact chosen scale while export falls back to a fitting s
   assert.ok(Math.abs(w(250) - 2 * w(500)) < 1e-9);
   assert.ok(Math.abs(w(500) - 2 * w(1000)) < 1e-9);
 });
+
+test('each account gets its own local workspace and sync baselines', async () => {
+  const { setWorkspace, getWorkspace, workspaceSuffix, rememberLastUser, lastUserHint } = await import('./workspace.mjs');
+  const { getCloudBaseline, setCloudBaseline } = await import('./cloud-sync.mjs');
+  const memory = () => { const m = new Map(); return { getItem: k => m.has(k) ? m.get(k) : null, setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k) }; };
+  const storage = memory();
+  try {
+    setWorkspace(null);
+    assert.equal(workspaceSuffix(), '', 'signed-out storage names are unchanged');
+    setCloudBaseline('p1', 'guest-time', storage);
+    setWorkspace('user-a');
+    assert.equal(getWorkspace(), 'user-a');
+    assert.equal(getCloudBaseline('p1', storage), null, 'user A cannot see the signed-out baseline');
+    setCloudBaseline('p1', 'a-time', storage);
+    setWorkspace('user-b');
+    assert.equal(getCloudBaseline('p1', storage), null, 'user B cannot see user A baselines');
+    assert.notEqual(workspaceSuffix('a/b'), workspaceSuffix('a_b'), 'IDs map to distinct names');
+    setWorkspace('user-a');
+    assert.equal(getCloudBaseline('p1', storage), 'a-time');
+    setWorkspace(null);
+    assert.equal(getCloudBaseline('p1', storage), 'guest-time');
+  } finally { setWorkspace(null); }
+  rememberLastUser('user-a', storage);
+  assert.equal(lastUserHint(storage), 'user-a');
+  rememberLastUser(null, storage);
+  assert.equal(lastUserHint(storage), null);
+});
+
+test('local project database name follows the workspace and App switches workspace with the verified account', () => {
+  const store = readFileSync(new URL('./project-store.mjs', import.meta.url), 'utf8');
+  assert.match(store, /indexedDB\.open\(DATABASE_BASE_NAME \+ workspaceSuffix\(\)/);
+  const app = readFileSync(new URL('./App.jsx', import.meta.url), 'utf8');
+  assert.match(app, /enterWorkspace\(payload\.user\?\.id\)/);
+  assert.match(app, /rememberLastUser\(null\);\s*enterWorkspace\(null\);/);
+  assert.match(app, /cloudStatus === 'checking'\) \{ setSavedProjects\(\[\]\)/);
+  assert.match(app, /const resetEditor = \(\) => \{/);
+  assert.doesNotMatch(app, /setShowCoordinateGrid\(true\)/);
+});
