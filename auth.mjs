@@ -90,22 +90,56 @@ export function crossSiteWrite(request, url) {
   return Boolean(origin) && origin !== url.origin;
 }
 
+// Mail providers: Zoho ZeptoMail (ZEPTOMAIL_TOKEN) or Resend (RESEND_API_KEY). MAIL_FROM is
+// the sender, either "name@domain" or "Name <name@domain>" on a domain verified with the provider.
 export function mailConfigured(env) {
-  return Boolean(env.RESEND_API_KEY && env.MAIL_FROM);
+  return Boolean(env.MAIL_FROM && (env.ZEPTOMAIL_TOKEN || env.RESEND_API_KEY));
+}
+
+export function parseSender(value) {
+  const text = String(value ?? '').trim();
+  const match = text.match(/^(.*)<([^<>\s]+)>$/);
+  return match ? { name: match[1].trim().replace(/^"|"$/g, ''), address: match[2] } : { name: '', address: text };
+}
+
+function codeEmailParts(code) {
+  return {
+    subject: 'Your SurveyDraft NG sign-in code: ' + code,
+    text: 'Your SurveyDraft NG sign-in code is ' + code + '.\n\nIt expires in 10 minutes. If you did not ask for it, you can ignore this email.',
+    html: '<p>Your SurveyDraft NG sign-in code is</p><p style="font-size:28px;letter-spacing:6px;font-weight:700">' + code + '</p><p>It expires in 10 minutes. If you did not ask for it, you can ignore this email.</p>'
+  };
 }
 
 export async function sendCodeEmail(env, email, code) {
-  const response = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: { Authorization: 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      from: env.MAIL_FROM,
-      to: [email],
-      subject: 'Your SurveyDraft NG sign-in code: ' + code,
-      text: 'Your SurveyDraft NG sign-in code is ' + code + '.\n\nIt expires in 10 minutes. If you did not ask for it, you can ignore this email.',
-      html: '<p>Your SurveyDraft NG sign-in code is</p><p style="font-size:28px;letter-spacing:6px;font-weight:700">' + code + '</p><p>It expires in 10 minutes. If you did not ask for it, you can ignore this email.</p>'
-    })
-  });
+  const mail = codeEmailParts(code);
+  let response;
+  if (env.ZEPTOMAIL_TOKEN) {
+    const sender = parseSender(env.MAIL_FROM);
+    // EU, India and other Zoho data centres use a different host, e.g. https://api.zeptomail.eu
+    const host = String(env.ZEPTOMAIL_API_URL || 'https://api.zeptomail.com').replace(/\/+$/, '');
+    const token = String(env.ZEPTOMAIL_TOKEN).trim();
+    response = await fetch(host + '/v1.1/email', {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        Authorization: /^zoho-enczapikey\s/i.test(token) ? token : 'Zoho-enczapikey ' + token
+      },
+      body: JSON.stringify({
+        from: sender.name ? { address: sender.address, name: sender.name } : { address: sender.address },
+        to: [{ email_address: { address: email } }],
+        subject: mail.subject,
+        textbody: mail.text,
+        htmlbody: mail.html
+      })
+    });
+  } else {
+    response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: env.MAIL_FROM, to: [email], subject: mail.subject, text: mail.text, html: mail.html })
+    });
+  }
   if (!response.ok) throw new Error('Email provider rejected the message (' + response.status + ').');
 }
 

@@ -229,7 +229,7 @@ Anyone can create an account with an email address. The app emails a 6-digit one
 Set up once:
 
 1. Apply `surveydraft-schema.sql` to the D1 database (adds `users`, `sessions` and `login_codes`; it is safe to re-run).
-2. Create a [Resend](https://resend.com) account and verify a sending domain, then add the secret `RESEND_API_KEY` and the variable `MAIL_FROM` (for example `SurveyDraft NG <no-reply@yourdomain.com>`) to the Worker. Without them, code requests return `EMAIL_NOT_CONFIGURED`.
+2. Choose an email sender and add its settings to the Worker (without them, code requests return `EMAIL_NOT_CONFIGURED`). Zoho ZeptoMail: verify your sending domain, create a Mail Agent, copy its Send Mail Token into the secret `ZEPTOMAIL_TOKEN`, and set `MAIL_FROM` (for example `SurveyDraft NG <noreply@yourdomain.com>`). If your Zoho account is not on the .com data centre, also set `ZEPTOMAIL_API_URL` (for example `https://api.zeptomail.eu`). Alternatively, use Resend with the secret `RESEND_API_KEY` and `MAIL_FROM`.
 3. Cloudflare Access must not cover `/api/*`, or visitors are stopped before they can sign up. Remove or narrow that Access application. A valid Access login is still accepted as a fallback.
 4. To keep earlier projects, set `LEGACY_OWNER_EMAIL` (the owner's email) and `LEGACY_OWNER_ID` (the owner ID on existing `projects` rows). When that email signs up, the account takes over that ID.
 
