@@ -223,3 +223,20 @@ export function planCloudSync({ localRecord, remote, baseline, sameContent }) {
   }
   return { action: 'update', expectedUpdatedAt: remote.updatedAt };
 }
+
+// Account sign-up / sign-in by emailed one-time code. Same flow for new and returning users.
+export function requestSignInCode(email) {
+  return request('/api/auth/request', { method: 'POST', body: JSON.stringify({ email }) });
+}
+
+export function verifySignInCode(email, code, name = '') {
+  return request('/api/auth/verify', { method: 'POST', body: JSON.stringify({ email, code, name }) });
+}
+
+export function signOutAccount() {
+  return request('/api/auth/logout', { method: 'POST', body: '{}' });
+}
+
+export function saveAccountProfile(profile, name) {
+  return request('/api/profile', { method: 'PUT', body: JSON.stringify({ profile, name }) });
+}

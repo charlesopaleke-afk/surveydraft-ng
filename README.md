@@ -221,3 +221,16 @@ The production build command runs the Node.js test suite first and only invokes 
 - **DXF (AutoCAD)**: `dxf.mjs` writes ASCII R12 (AC1009), 1:1 model space in the project's grid units, with layers for the parcel, corner points, labels, leg dimensions and each drawing layer. No CRS or datum transformation is applied; the declared CRS is recorded as a comment only.
 - **KML (Google Earth)**: `kml.mjs` + `utm.mjs` convert Eastings/Northings to longitude/latitude with an inverse UTM projection on WGS 84. This is only offered for `UTM Zone nnN/S` CRS choices and **assumes the coordinates are WGS 84**; no datum shift is applied, so data on another datum (for example Minna) will be misplaced. Local/unknown CRS values are refused and the CRS must be confirmed first.
 - **Install as an app**: the site is a PWA (manifest, PNG and maskable icons, service worker). Chrome/Edge show an in-app Install button when the browser offers it; on iPhone/iPad use Share > Add to Home Screen.
+
+## User accounts (sign-up and separate profiles)
+
+Anyone can create an account with an email address. The app emails a 6-digit one-time code (valid 10 minutes, five tries, rate limited); a valid code for a new email creates the account, so sign-up and sign-in are the same step. There are no passwords. Each account has its own cloud projects, files and surveyor profile (name, registration, address, phone, email), which fills Sheet setup when the user signs in.
+
+Set up once:
+
+1. Apply `surveydraft-schema.sql` to the D1 database (adds `users`, `sessions` and `login_codes`; it is safe to re-run).
+2. Create a [Resend](https://resend.com) account and verify a sending domain, then add the secret `RESEND_API_KEY` and the variable `MAIL_FROM` (for example `SurveyDraft NG <no-reply@yourdomain.com>`) to the Worker. Without them, code requests return `EMAIL_NOT_CONFIGURED`.
+3. Cloudflare Access must not cover `/api/*`, or visitors are stopped before they can sign up. Remove or narrow that Access application. A valid Access login is still accepted as a fallback.
+4. To keep earlier projects, set `LEGACY_OWNER_EMAIL` (the owner's email) and `LEGACY_OWNER_ID` (the owner ID on existing `projects` rows). When that email signs up, the account takes over that ID.
+
+Local drafts live in each browser and are not tied to an account; only cloud sync is per account.

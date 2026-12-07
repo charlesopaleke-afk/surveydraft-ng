@@ -1,4 +1,5 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
+import { handleAuthRoutes, handleProfile, userForSession, crossSiteWrite, mailConfigured } from "./auth.mjs";
 
 const SECURITY_HEADERS = {
   "Cache-Control": "no-store",
@@ -405,10 +406,10 @@ export default {
     if (url.pathname === "/api/health") {
       try {
         const result = await env.DB.prepare(
-          "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('projects', 'project_files', 'sync_events') ORDER BY name"
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('projects', 'project_files', 'sync_events', 'users', 'sessions', 'login_codes') ORDER BY name"
         ).all();
         const tables = result.results.map(row => row.name);
-        const databaseReady = tables.length === 3;
+        const databaseReady = tables.length === 6;
         return json({
           ok: databaseReady && Boolean(env.FILES),
           service: "SurveyDraft NG",
@@ -416,8 +417,9 @@ export default {
           tables,
           fileStorage: env.FILES ? "Cloudflare Workers KV connected" : "not-configured",
           fileStorageLimits: "Free plan: 1 GB namespace/account storage; 25 MiB maximum per value; this app accepts files up to 24 MiB",
-          authentication: env.ACCESS_TEAM_DOMAIN && env.ACCESS_AUD ? "configured" : "not-configured",
-          projectSync: env.ACCESS_TEAM_DOMAIN && env.ACCESS_AUD ? "protected-endpoints-enabled" : "disabled-until-cloudflare-access-is-configured",
+          authentication: "email-code accounts",
+          signInEmail: mailConfigured(env) ? "configured" : "not-configured",
+          projectSync: "protected-endpoints-enabled",
           timestamp: new Date().toISOString()
         });
       } catch {
@@ -433,17 +435,40 @@ export default {
     }
 
     if (url.pathname.startsWith("/api/")) {
-      const identity = await verifyAccessIdentity(request, env);
-      if (!identity.ok) {
-        if (identity.code === "AUTH_NOT_CONFIGURED" || identity.code === "AUTH_CONFIGURATION_INVALID") {
-          return apiError(503, identity.code, "Cloudflare Access authentication must be configured before cloud data APIs can be used.");
-        }
-        return apiError(401, identity.code, "Sign in through Cloudflare Access to use cloud projects and file storage.");
+      const helpers = { json, apiError, readJson };
+      try {
+        const authResponse = await handleAuthRoutes(request, env, url, helpers);
+        if (authResponse) return authResponse;
+      } catch {
+        return apiError(500, "AUTH_REQUEST_FAILED", "The sign-in request could not be completed.");
+      }
+
+      if (crossSiteWrite(request, url)) {
+        return apiError(403, "CROSS_SITE_REQUEST", "Cross-site requests are not allowed.");
+      }
+
+      // A SurveyDraft NG account session comes first. A valid Cloudflare Access login
+      // still works, so the original owner keeps access to existing projects.
+      let identity = null;
+      try {
+        const sessionUser = await userForSession(request, env);
+        if (sessionUser) identity = { ok: true, user: sessionUser };
+      } catch { /* Fall through to the sign-in required response. */ }
+      if (!identity && request.headers.get("cf-access-jwt-assertion")) {
+        const access = await verifyAccessIdentity(request, env);
+        if (access.ok) identity = access;
+      }
+      if (!identity) {
+        return apiError(401, "AUTH_REQUIRED", "Sign in to use cloud projects and file storage.");
       }
 
       try {
         if (url.pathname === "/api/me" && request.method === "GET") {
           return json({ user: identity.user });
+        }
+        if (url.pathname === "/api/profile" && request.method === "PUT") {
+          if (!identity.user.profile) return apiError(400, "PROFILE_UNAVAILABLE", "Profiles belong to SurveyDraft NG accounts. Sign in with an email code to use one.");
+          return await handleProfile(request, env, identity.user, helpers);
         }
         const fileResponse = await handleProjectFiles(request, env, identity.user, url);
         if (fileResponse) return fileResponse;
