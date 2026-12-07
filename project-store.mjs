@@ -77,12 +77,12 @@ export function parseProjectBackup(text) {
   return createProjectRecord(parsed.project);
 }
 
-function openDatabase() {
+function openDatabase(name = DATABASE_BASE_NAME + workspaceSuffix()) {
   if (!globalThis.indexedDB) {
     return Promise.reject(new Error('IndexedDB is not available in this browser context. Open the app over HTTPS or localhost.'));
   }
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DATABASE_BASE_NAME + workspaceSuffix(), DATABASE_VERSION);
+    const request = indexedDB.open(name, DATABASE_VERSION);
     request.onupgradeneeded = () => {
       const database = request.result;
       if (!database.objectStoreNames.contains(STORE_NAME)) {
@@ -121,6 +121,26 @@ function runTransaction(mode, operation) {
       database.close();
     };
   }));
+}
+
+// Drafts saved before accounts existed live in the unsuffixed database. The first account to
+// sign in on a device takes them over once, so nothing is stranded. Returns how many were copied.
+export async function copyLegacyProjectsToWorkspace() {
+  if (!workspaceSuffix()) return 0;
+  const legacyDatabase = await openDatabase(DATABASE_BASE_NAME);
+  const legacy = await new Promise((resolve, reject) => {
+    const request = legacyDatabase.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).getAll();
+    request.onsuccess = () => resolve(request.result ?? []);
+    request.onerror = () => reject(request.error ?? new Error('Could not read earlier local projects.'));
+  }).finally(() => legacyDatabase.close());
+  const existing = new Set((await runTransaction('readonly', store => store.getAllKeys())) ?? []);
+  let copied = 0;
+  for (const record of legacy) {
+    if (!record?.id || existing.has(record.id)) continue;
+    await runTransaction('readwrite', store => store.put(record));
+    copied += 1;
+  }
+  return copied;
 }
 
 export async function saveProject(input) {

@@ -521,14 +521,16 @@ test('drawing form has no required coordinate fields and plot supports click pla
   assert.doesNotMatch(form, /required/);
 });
 
-test('welcome screen is original, gated on cloud status, dismissible and honest about certification', () => {
+test('login screen is original, mandatory (no guest bypass) and honest about certification', () => {
   const welcome = readFileSync(new URL('./WelcomeScreen.jsx', import.meta.url), 'utf8');
   const app = readFileSync(new URL('./App.jsx', import.meta.url), 'utf8');
   assert.match(welcome, /licensed surveyor/);
-  assert.match(welcome, /Continue in this browser/);
+  assert.doesNotMatch(welcome, /Continue in this browser|onContinue/);
   assert.doesNotMatch(welcome, /systemsurveyor|System Surveyor/i);
   assert.match(app, /<WelcomeScreen /);
-  assert.match(app, /cloudStatus !== 'connected' && cloudStatus !== 'checking' && !welcomeDismissed/);
+  assert.match(app, /cloudStatus !== 'connected' && !offlineAccess\) \{\s*return <WelcomeScreen /);
+  assert.doesNotMatch(app, /welcomeDismissed|dismissWelcome/);
+  assert.ok(app.indexOf('!offlineAccess') > app.lastIndexOf('useEffect(') , 'the gate sits after every hook');
 });
 
 import { wrapTitleBlockText } from './survey-plan.mjs';
@@ -981,11 +983,19 @@ test('each account gets its own local workspace and sync baselines', async () =>
 
 test('local project database name follows the workspace and App switches workspace with the verified account', () => {
   const store = readFileSync(new URL('./project-store.mjs', import.meta.url), 'utf8');
-  assert.match(store, /indexedDB\.open\(DATABASE_BASE_NAME \+ workspaceSuffix\(\)/);
+  assert.match(store, /function openDatabase\(name = DATABASE_BASE_NAME \+ workspaceSuffix\(\)\)/);
   const app = readFileSync(new URL('./App.jsx', import.meta.url), 'utf8');
   assert.match(app, /enterWorkspace\(payload\.user\?\.id\)/);
-  assert.match(app, /rememberLastUser\(null\);\s*enterWorkspace\(null\);/);
+  assert.match(app, /rememberLastUser\(null\);\s*setOfflineAccess\(false\);\s*enterWorkspace\(null\);/);
   assert.match(app, /cloudStatus === 'checking'\) \{ setSavedProjects\(\[\]\)/);
   assert.match(app, /const resetEditor = \(\) => \{/);
   assert.doesNotMatch(app, /setShowCoordinateGrid\(true\)/);
+});
+
+test('earlier local drafts are adopted once by the first account that signs in', () => {
+  const store = readFileSync(new URL('./project-store.mjs', import.meta.url), 'utf8');
+  const app = readFileSync(new URL('./App.jsx', import.meta.url), 'utf8');
+  assert.match(store, /export async function copyLegacyProjectsToWorkspace/);
+  assert.match(store, /if \(!workspaceSuffix\(\)\) return 0/);
+  assert.match(app, /surveydraft-ng-legacy-adopted/);
 });

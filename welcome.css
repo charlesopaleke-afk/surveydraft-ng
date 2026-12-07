@@ -48,3 +48,4 @@
 .cloud-auth.auth-panel label{color:inherit}
 .cloud-auth.auth-panel input{background:#fff;color:#102a33;border-color:#b8c9cf}
 .cloud-auth .auth-note,.cloud-auth .auth-link{color:#4a6b75}
+.auth-loading{min-height:100vh;display:grid;place-items:center;background:#0b2230;color:#cfe7e2;font:600 15px 'DM Sans',sans-serif}
