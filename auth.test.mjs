@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   normalizeEmail, generateCode, cleanProfile, safeEqual, readCookie, crossSiteWrite,
-  handleAuthRoutes, handleProfile, userForSession, MAX_CODE_ATTEMPTS
+  handleAuthRoutes, handleProfile, userForSession, MAX_CODE_ATTEMPTS, parseSender, sendCodeEmail, mailConfigured
 } from './auth.mjs';
 
 let sqlite = null;
@@ -165,4 +165,26 @@ test('cross-site sign-in posts are refused', needsSqlite, async t => {
   const url = new URL('https://app.test/api/auth/request');
   const req = new Request(url, { method: 'POST', headers: { origin: 'https://evil.test' }, body: '{}' });
   assert.equal((await handleAuthRoutes(req, s.env, url, helpers)).status, 403);
+});
+
+test('Zoho ZeptoMail requests use the documented endpoint, token prefix and body', async t => {
+  const calls = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => { calls.push({ url, init, body: JSON.parse(init.body) }); return new Response('{}', { status: 201 }); };
+  t.after(() => { globalThis.fetch = realFetch; });
+  const env = { ZEPTOMAIL_TOKEN: 'abc123', MAIL_FROM: 'SurveyDraft NG <noreply@mail.example.com>' };
+  assert.ok(mailConfigured(env));
+  await sendCodeEmail(env, 'ada@example.com', '123456');
+  assert.equal(calls[0].url, 'https://api.zeptomail.com/v1.1/email');
+  assert.equal(calls[0].init.headers.Authorization, 'Zoho-enczapikey abc123');
+  assert.deepEqual(calls[0].body.from, { address: 'noreply@mail.example.com', name: 'SurveyDraft NG' });
+  assert.deepEqual(calls[0].body.to, [{ email_address: { address: 'ada@example.com' } }]);
+  assert.match(calls[0].body.textbody, /123456/);
+  await sendCodeEmail({ ...env, ZEPTOMAIL_TOKEN: 'Zoho-enczapikey xyz', ZEPTOMAIL_API_URL: 'https://api.zeptomail.eu/' }, 'ada@example.com', '123456');
+  assert.equal(calls[1].url, 'https://api.zeptomail.eu/v1.1/email');
+  assert.equal(calls[1].init.headers.Authorization, 'Zoho-enczapikey xyz');
+  assert.deepEqual(parseSender('noreply@mail.example.com'), { name: '', address: 'noreply@mail.example.com' });
+  globalThis.fetch = async () => new Response('{}', { status: 401 });
+  await assert.rejects(() => sendCodeEmail(env, 'ada@example.com', '123456'));
+  assert.ok(!mailConfigured({ MAIL_FROM: 'a@b.com' }));
 });
