@@ -41,6 +41,7 @@ import { buildDxf } from './dxf.mjs';
 import { buildKml } from './kml.mjs';
 import {
   saveProject as saveProjectRaw,
+  copyLegacyProjectsToWorkspace,
   listProjects,
   getProject as getProjectRaw,
   deleteProject as deleteProjectRaw,
@@ -678,13 +679,7 @@ export default function App() {
   const [selectedProjectId, setSelectedProjectId] = useState('');
   const [storageAvailable, setStorageAvailable] = useState(true);
   const [cloudStatus, setCloudStatus] = useState('checking');
-  const [welcomeDismissed, setWelcomeDismissed] = useState(() => {
-    try { return window.sessionStorage.getItem('surveydraft-ng-welcome-dismissed') === '1'; } catch { return false; }
-  });
-  const dismissWelcome = () => {
-    try { window.sessionStorage.setItem('surveydraft-ng-welcome-dismissed', '1'); } catch { /* private mode */ }
-    setWelcomeDismissed(true);
-  };
+  const [offlineAccess, setOfflineAccess] = useState(false);
   const [cloudUser, setCloudUser] = useState(null);
   const [workspaceKey, setWorkspaceKey] = useState('guest');
   const [cloudProjects, setCloudProjects] = useState([]);
@@ -1032,6 +1027,7 @@ export default function App() {
   const signOut = async () => {
     try { await signOutAccount(); } catch { /* The local view is cleared either way. */ }
     rememberLastUser(null);
+    setOfflineAccess(false);
     enterWorkspace(null);
     setCloudUser(null); setCloudProjects([]); setCloudFiles([]); setCloudSelectedProjectId('');
     setCloudStatus('signed-out'); setCloudError(''); setCloudNotice('Signed out.');
@@ -1057,6 +1053,14 @@ export default function App() {
       setCloudUser(payload.user ?? null);
       rememberLastUser(payload.user?.id);
       enterWorkspace(payload.user?.id);
+      setOfflineAccess(false);
+      try {
+        if (payload.user?.id && !window.localStorage.getItem('surveydraft-ng-legacy-adopted')) {
+          const copied = await copyLegacyProjectsToWorkspace();
+          window.localStorage.setItem('surveydraft-ng-legacy-adopted', '1');
+          if (copied) { setSavedProjects(await listProjects()); setMessage('Moved ' + copied + ' earlier local project(s) into your account workspace.'); }
+        }
+      } catch { /* Earlier drafts stay where they are; try again next sign-in. */ }
       const profile = payload.user?.profile;
       if (profile) {
         // Fill only empty surveyor fields so nothing typed on this plan is overwritten.
@@ -1073,11 +1077,13 @@ export default function App() {
       setCloudUser(null);
       setCloudProjects([]);
       setCloudFiles([]);
-      if (error.code === 'NETWORK_ERROR') {
+      if (error.code === 'NETWORK_ERROR' && lastUserHint()) {
         // Offline: keep using the last verified account's local workspace on this device.
         enterWorkspace(lastUserHint());
+        setOfflineAccess(true);
       } else {
-        rememberLastUser(null);
+        setOfflineAccess(false);
+        if (error.code !== 'NETWORK_ERROR') rememberLastUser(null);
         enterWorkspace(null);
       }
       if (error.code === 'AUTH_NOT_CONFIGURED') {
@@ -1189,7 +1195,7 @@ export default function App() {
     } catch (error) {
       setCloudError(error.message);
       setCloudNotice(error.message);
-      if (error.code === 'AUTH_REQUIRED' || error.code === 'INVALID_ACCESS_TOKEN') { setCloudStatus('signed-out'); rememberLastUser(null); enterWorkspace(null); }
+      if (error.code === 'AUTH_REQUIRED' || error.code === 'INVALID_ACCESS_TOKEN') { setCloudStatus('signed-out'); setOfflineAccess(false); rememberLastUser(null); enterWorkspace(null); }
       setMessage('Cloud sync stopped: ' + error.message);
     } finally {
       setCloudBusy(false);
@@ -1956,11 +1962,17 @@ export default function App() {
     : activeTab === 'plan' ? 'Survey plan layout'
     : 'Parcel plotting studio';
 
+  // The workspace is for registered users only: nothing renders until a session is verified.
+  // Offline, the last verified account on this device may continue with its own local drafts.
+  if (cloudStatus === 'checking') {
+    return <div className="auth-loading" role="status">Checking your sign-in…</div>;
+  }
+  if (cloudStatus !== 'connected' && !offlineAccess) {
+    return <WelcomeScreen status={cloudStatus} error={cloudStatus === 'error' ? cloudError : ''} onSignedIn={refreshCloudSession} />;
+  }
+
   return (
     <div className="app-shell">
-      {cloudStatus !== 'connected' && cloudStatus !== 'checking' && !welcomeDismissed && (
-        <WelcomeScreen status={cloudStatus} onSignedIn={async () => { await refreshCloudSession(); dismissWelcome(); }} onContinue={dismissWelcome} />
-      )}
       <aside className="sidebar">
         <div className="brand">
           <div className="brand-mark">⌖</div>

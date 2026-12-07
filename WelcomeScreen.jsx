@@ -94,7 +94,7 @@ const capabilities = [
   ['Works in the field', 'Installable and offline-ready. Your drafts stay in this browser until you sync.']
 ];
 
-export default function WelcomeScreen({ status, onSignedIn, onContinue }) {
+export default function WelcomeScreen({ status, error = '', onSignedIn }) {
   const checking = status === 'checking';
   return (
     <div className="welcome" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
@@ -118,13 +118,12 @@ export default function WelcomeScreen({ status, onSignedIn, onContinue }) {
             <span className="welcome-lock" aria-hidden="true">◈</span>
             <div><strong>Surveyor workspace</strong><small>Your account &amp; cloud sync</small></div>
           </div>
-          <p>Create your account or sign in with just your email. We send a one-time code, so there is no password to remember. Your projects and surveyor details stay separate from everyone else's.</p>
+          <p>Create your account or sign in with just your email to open your workspace. We send a one-time code, so there is no password to remember. Your projects and surveyor details stay separate from everyone else's.</p>
           {checking
             ? <button type="button" className="welcome-primary" disabled>Checking session…</button>
             : <AuthPanel onSignedIn={onSignedIn} />}
-          <div className="welcome-divider"><span>or</span></div>
-          <button type="button" className="welcome-secondary" onClick={onContinue}>Continue in this browser</button>
-          <small className="welcome-fine">Working locally needs no account. An account adds private cloud sync across your devices.</small>
+          {error && <p className="auth-error" role="alert">{error}</p>}
+          <small className="welcome-fine">An account is required to use SurveyDraft NG. Your projects and surveyor details stay private to you.</small>
         </section>
       </div>
       <footer className="welcome-foot">Grid-coordinate drafting aid. Output is a draft until checked, signed and certified by a licensed surveyor.</footer>
