@@ -1,5 +1,6 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { handleAuthRoutes, handleProfile, userForSession, crossSiteWrite, mailConfigured } from "./auth.mjs";
+import { LIMITS, FILE_LIMITS, rateLimit, logSecurityEvent, hashTag, clientIp, tooManyRequests, isLocalHost } from "./security.mjs";
 
 const SECURITY_HEADERS = {
   "Cache-Control": "no-store",
@@ -7,9 +8,11 @@ const SECURITY_HEADERS = {
   "Referrer-Policy": "strict-origin-when-cross-origin",
   "X-Frame-Options": "DENY",
   "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
-  // Report-only: observes violations in the browser console without blocking anything.
-  // Switch to Content-Security-Policy once the app has been checked in a browser.
-  "Content-Security-Policy-Report-Only": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+  "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+  "Cross-Origin-Opener-Policy": "same-origin",
+  "Cross-Origin-Resource-Policy": "same-origin",
+  "X-Permitted-Cross-Domain-Policies": "none",
+  "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; font-src 'self' https://fonts.gstatic.com; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; upgrade-insecure-requests"
 };
 
 const MAX_JSON_BYTES = 1024 * 1024;
@@ -39,8 +42,8 @@ function json(data, status = 200, extraHeaders = {}) {
   });
 }
 
-function apiError(status, code, message, details = {}) {
-  return json({ error: message, code, ...details }, status);
+function apiError(status, code, message, details = {}, extraHeaders = {}) {
+  return json({ error: message, code, ...details }, status, extraHeaders);
 }
 
 export async function verifyAccessIdentity(request, env) {
@@ -103,6 +106,22 @@ function safeProjectId(value) {
   return typeof value === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 }
 
+// Stored project JSON is returned to every device the owner uses, so its shape is checked:
+// bounded depth, bounded strings, and no prototype-pollution keys anywhere.
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const MAX_JSON_DEPTH = 8;
+const MAX_STRING_LENGTH = 5000;
+
+function hasUnsafeStructure(value, depth = 0) {
+  if (depth > MAX_JSON_DEPTH) return true;
+  if (typeof value === "string") return value.length > MAX_STRING_LENGTH;
+  if (Array.isArray(value)) return value.some(item => hasUnsafeStructure(item, depth + 1));
+  if (value && typeof value === "object") {
+    return Object.keys(value).some(key => FORBIDDEN_KEYS.has(key) || hasUnsafeStructure(value[key], depth + 1));
+  }
+  return false;
+}
+
 export function validateProjectPayload(project) {
   if (!project || typeof project !== "object" || Array.isArray(project)) return "Project must be an object.";
   if (!safeProjectId(project.id)) return "Project ID is invalid.";
@@ -117,6 +136,8 @@ export function validateProjectPayload(project) {
     !Number.isFinite(Number(point.easting)) ||
     !Number.isFinite(Number(point.northing))
   )) return "Project contains invalid coordinate values.";
+  if (project.annotations.some(item => !item || typeof item !== "object" || Array.isArray(item))) return "Project annotations must be objects.";
+  if (hasUnsafeStructure(project)) return "Project data contains values that are too deep, too long or not allowed.";
   const size = new TextEncoder().encode(JSON.stringify(project)).byteLength;
   if (size > MAX_JSON_BYTES) return "Project data exceeds the 1 MiB cloud metadata limit.";
   return null;
@@ -333,9 +354,31 @@ async function handleProjectFiles(request, env, user, url) {
 
   if (!fileId && request.method === "POST") {
     if (!request.body) return apiError(400, "EMPTY_FILE", "A file body is required.");
+    const uploads = await rateLimit(env, "upload:" + await hashTag(env, user.id), LIMITS.uploadPerUser);
+    if (!uploads.allowed) {
+      await logSecurityEvent(env, "upload.rate_limited", { request, userId: user.id, detail: projectId });
+      return tooManyRequests({ apiError }, uploads.retryAfterSeconds);
+    }
+    const usage = await env.DB.prepare(
+      "SELECT COUNT(*) AS files, COALESCE(SUM(file_size), 0) AS bytes FROM project_files WHERE owner_id = ?"
+    ).bind(user.id).first();
+    const inProject = await env.DB.prepare("SELECT COUNT(*) AS files FROM project_files WHERE project_id = ? AND owner_id = ?").bind(projectId, user.id).first();
+    if (Number(inProject?.files ?? 0) >= FILE_LIMITS.maxFilesPerProject) {
+      return apiError(409, "FILE_LIMIT_REACHED", "This project already has the maximum of " + FILE_LIMITS.maxFilesPerProject + " files. Delete one first.");
+    }
+    if (Number(usage?.bytes ?? 0) >= FILE_LIMITS.maxBytesPerUser) {
+      await logSecurityEvent(env, "upload.quota_reached", { request, userId: user.id, detail: String(usage?.bytes) });
+      return apiError(413, "STORAGE_QUOTA_REACHED", "Your cloud file storage limit of 200 MiB has been reached. Delete files to free space.");
+    }
     const body = await readBoundedBody(request, MAX_FILE_BYTES);
-    if (body.error) return apiError(413, "FILE_TOO_LARGE", "File exceeds the 24 MiB per-file limit for this app.");
+    if (body.error) {
+      await logSecurityEvent(env, "upload.too_large", { request, userId: user.id, detail: projectId });
+      return apiError(413, "FILE_TOO_LARGE", "File exceeds the 24 MiB per-file limit for this app.");
+    }
     const bytes = body.bytes;
+    if (Number(usage?.bytes ?? 0) + bytes.byteLength > FILE_LIMITS.maxBytesPerUser) {
+      return apiError(413, "STORAGE_QUOTA_REACHED", "This file would exceed your 200 MiB cloud file storage limit.");
+    }
     if (!bytes.byteLength) return apiError(400, "EMPTY_FILE", "Empty files cannot be uploaded.");
 
     const id = crypto.randomUUID();
@@ -403,34 +446,22 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
+    // HTTPS only. Plain HTTP is redirected before anything else runs (local development excepted).
+    if (url.protocol === "http:" && !isLocalHost(url.hostname)) {
+      url.protocol = "https:";
+      return new Response(null, { status: 301, headers: { Location: url.toString(), "Strict-Transport-Security": SECURITY_HEADERS["Strict-Transport-Security"] } });
+    }
+
+    // Public and deliberately minimal: no table names, limits, versions or configuration state.
     if (url.pathname === "/api/health") {
       try {
         const result = await env.DB.prepare(
-          "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('projects', 'project_files', 'sync_events', 'users', 'sessions', 'login_codes') ORDER BY name"
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('projects', 'project_files', 'sync_events', 'users', 'sessions', 'login_codes', 'rate_limits', 'security_events')"
         ).all();
-        const tables = result.results.map(row => row.name);
-        const databaseReady = tables.length === 6;
-        return json({
-          ok: databaseReady && Boolean(env.FILES),
-          service: "SurveyDraft NG",
-          database: databaseReady ? "connected" : "incomplete",
-          tables,
-          fileStorage: env.FILES ? "Cloudflare Workers KV connected" : "not-configured",
-          fileStorageLimits: "Free plan: 1 GB namespace/account storage; 25 MiB maximum per value; this app accepts files up to 24 MiB",
-          authentication: "email-code accounts",
-          signInEmail: mailConfigured(env) ? "configured" : "not-configured",
-          projectSync: "protected-endpoints-enabled",
-          timestamp: new Date().toISOString()
-        });
+        const ok = result.results.length === 8 && Boolean(env.FILES);
+        return json({ ok, service: "SurveyDraft NG", timestamp: new Date().toISOString() }, ok ? 200 : 503);
       } catch {
-        return json({
-          ok: false,
-          service: "SurveyDraft NG",
-          database: "unavailable",
-          fileStorage: env.FILES ? "Cloudflare Workers KV connected" : "not-configured",
-          authentication: "not-configured",
-          timestamp: new Date().toISOString()
-        }, 503);
+        return json({ ok: false, service: "SurveyDraft NG", timestamp: new Date().toISOString() }, 503);
       }
     }
 
@@ -444,6 +475,7 @@ export default {
       }
 
       if (crossSiteWrite(request, url)) {
+        await logSecurityEvent(env, "csrf.blocked", { request, detail: request.method + " " + url.pathname });
         return apiError(403, "CROSS_SITE_REQUEST", "Cross-site requests are not allowed.");
       }
 
@@ -459,7 +491,27 @@ export default {
         if (access.ok) identity = access;
       }
       if (!identity) {
+        const anon = await rateLimit(env, "anon:" + await hashTag(env, clientIp(request)), LIMITS.anonApiPerIp);
+        if (!anon.allowed) {
+          if (anon.count === LIMITS.anonApiPerIp.limit + 1) await logSecurityEvent(env, "api.unauthenticated_flood", { request, detail: url.pathname });
+          return tooManyRequests({ apiError }, anon.retryAfterSeconds);
+        }
+        if (request.headers.get("cf-access-jwt-assertion")) await logSecurityEvent(env, "auth.invalid_access_token", { request, detail: url.pathname });
         return apiError(401, "AUTH_REQUIRED", "Sign in to use cloud projects and file storage.");
+      }
+
+      const userKey = "user:" + await hashTag(env, identity.user.id);
+      const general = await rateLimit(env, userKey, LIMITS.apiPerUser);
+      if (!general.allowed) {
+        if (general.count === LIMITS.apiPerUser.limit + 1) await logSecurityEvent(env, "api.user_rate_limited", { request, userId: identity.user.id, detail: url.pathname });
+        return tooManyRequests({ apiError }, general.retryAfterSeconds);
+      }
+      if (!["GET", "HEAD"].includes(request.method)) {
+        const writes = await rateLimit(env, userKey + ":w", LIMITS.writePerUser);
+        if (!writes.allowed) {
+          if (writes.count === LIMITS.writePerUser.limit + 1) await logSecurityEvent(env, "api.write_rate_limited", { request, userId: identity.user.id, detail: url.pathname });
+          return tooManyRequests({ apiError }, writes.retryAfterSeconds);
+        }
       }
 
       try {

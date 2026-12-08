@@ -62,3 +62,20 @@ CREATE TABLE IF NOT EXISTS login_codes (
 );
 CREATE INDEX IF NOT EXISTS idx_login_codes_email ON login_codes(email, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_login_codes_ip ON login_codes(ip_hash, created_at DESC);
+
+-- Security: rate-limit counters and an audit trail of suspicious activity (IPs are stored hashed).
+CREATE TABLE IF NOT EXISTS rate_limits (
+  bucket TEXT PRIMARY KEY,
+  count INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS security_events (
+  id TEXT PRIMARY KEY,
+  type TEXT NOT NULL,
+  ip_hash TEXT NOT NULL DEFAULT '',
+  user_id TEXT,
+  detail TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_security_events_time ON security_events(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_security_events_type ON security_events(type, created_at DESC);
