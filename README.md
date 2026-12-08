@@ -238,3 +238,13 @@ Local drafts live in each browser and are not tied to an account; only cloud syn
 ### Separate workspaces
 
 Each signed-in account has its own local workspace on a device: its own browser database for drafts and its own cloud-sync baselines. Signing in or out clears the editor, so one account's data never stays on screen or autosaves into another. Signed-out use keeps its own workspace. If the device is offline at start-up, the last account verified on it stays active so field work continues. Signing out clears that remembered account but keeps the drafts for that account's next sign-in.
+
+## Security
+
+- **Sign-in:** email one-time codes (6 digits, 10 minutes, single use, 5 tries, salted hash stored). No passwords exist. Sessions are random 256-bit tokens stored hashed in D1, 30-day expiry, `__Host-` HttpOnly Secure SameSite=Strict cookie.
+- **Transport and headers:** HTTP is redirected to HTTPS; HSTS, an enforced Content-Security-Policy (no inline or eval scripts), frame/opener/resource isolation and `nosniff` are sent on every response. No CORS headers are sent, so other sites cannot call the API from a browser.
+- **CSRF:** every write must carry a same-origin `Origin` header (or `Sec-Fetch-Site: same-origin`).
+- **Data access:** the database and file store are reachable only through the Worker bindings. Every query is a fixed string with bound parameters and is scoped to the signed-in account; other accounts' projects and files return 404.
+- **Limits:** per-IP limits on sign-in and unauthenticated calls, per-account limits on reads, writes and uploads; 24 MiB per file, 50 files per project, 200 MiB per account; project JSON is size-, depth- and key-checked.
+- **Logging:** failed sign-ins, lock-outs, CSRF blocks, rate-limit trips and upload abuse go to `security_events` (IPs and emails stored as hashes, 90-day retention) and the Worker log. Query with `SELECT * FROM security_events ORDER BY created_at DESC LIMIT 50;`.
+- **Secrets:** only in Cloudflare secrets (see `.env.example`); nothing secret is in the repo or the browser bundle. Run `npm i --package-lock-only` and commit `package-lock.json`, then `npm audit`, to pin and check dependencies.

@@ -67,7 +67,7 @@ async function setup(extraEnv = {}) {
   const env = { DB: d1(db), RESEND_API_KEY: 'k', MAIL_FROM: 'SurveyDraft <no-reply@example.com>', ...extraEnv };
   const call = async (path, body, cookie) => {
     const url = new URL('https://app.test' + path);
-    const request = new Request(url, { method: 'POST', headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) }, body: JSON.stringify(body) });
+    const request = new Request(url, { method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://app.test', ...(cookie ? { cookie } : {}) }, body: JSON.stringify(body) });
     return handleAuthRoutes(request, env, url, helpers);
   };
   return { db, env, sent, call, restore: () => { globalThis.fetch = realFetch; } };
@@ -86,7 +86,7 @@ test('sign up with an emailed code creates a separate account and session', need
   const r2 = await s.call('/api/auth/verify', { email: 'ada@example.com', code: codeFrom(s.sent), name: 'Ada Obi' });
   assert.equal(r2.status, 201);
   const setCookie = r2.headers.get('set-cookie');
-  assert.match(setCookie, /HttpOnly/); assert.match(setCookie, /SameSite=Lax/); assert.match(setCookie, /Secure/);
+  assert.match(setCookie, /HttpOnly/); assert.match(setCookie, /SameSite=Strict/); assert.match(setCookie, /^__Host-/); assert.match(setCookie, /Secure/);
   const body = await r2.json();
   assert.equal(body.created, true); assert.equal(body.user.name, 'Ada Obi');
   assert.equal(body.user.profile.surveyorEmail, 'ada@example.com');

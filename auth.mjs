@@ -2,12 +2,20 @@
 // Uses only Web Crypto and D1, so it runs in the Worker and under `node --test`.
 // Sign-up and sign-in are one flow: a valid code for a new email creates the account.
 
+import { LIMITS, rateLimit, logSecurityEvent, hashTag, clientIp, tooManyRequests } from './security.mjs';
+
 export const CODE_TTL_MS = 10 * 60 * 1000;
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 export const MAX_CODE_ATTEMPTS = 5;
 export const MAX_CODES_PER_EMAIL_HOUR = 5;
 export const MAX_CODES_PER_IP_HOUR = 20;
 export const SESSION_COOKIE = 'sd_session';
+
+// Over HTTPS the cookie uses the __Host- prefix: browsers then refuse it unless it is Secure,
+// has Path=/ and no Domain, so a sibling subdomain or an insecure page cannot plant one.
+export function cookieName(url) {
+  return url.protocol === 'https:' ? '__Host-' + SESSION_COOKIE : SESSION_COOKIE;
+}
 
 const PROFILE_FIELDS = ['surveyorName', 'surveyorRegistration', 'surveyorAddress', 'surveyorPhone', 'surveyorEmail'];
 const PROFILE_FIELD_MAX = 200;
@@ -80,14 +88,17 @@ export function readCookie(request, name) {
 }
 
 function sessionCookie(value, url, maxAgeSeconds) {
-  return SESSION_COOKIE + '=' + value + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' + maxAgeSeconds + (url.protocol === 'https:' ? '; Secure' : '');
+  return cookieName(url) + '=' + value + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=' + maxAgeSeconds + (url.protocol === 'https:' ? '; Secure' : '');
 }
 
-// Cross-site writes are refused even if a cookie would be attached.
+// Every write must come from this site. Browsers always send Origin on writes; if it is
+// missing, Sec-Fetch-Site has to say same-origin (or none). Anything else is refused.
 export function crossSiteWrite(request, url) {
   if (['GET', 'HEAD', 'OPTIONS'].includes(request.method)) return false;
   const origin = request.headers.get('origin');
-  return Boolean(origin) && origin !== url.origin;
+  if (origin) return origin !== url.origin;
+  const site = request.headers.get('sec-fetch-site');
+  return !(site === 'same-origin' || site === 'none');
 }
 
 // Mail providers: Zoho ZeptoMail (ZEPTOMAIL_TOKEN) or Resend (RESEND_API_KEY). MAIL_FROM is
@@ -144,7 +155,7 @@ export async function sendCodeEmail(env, email, code) {
 }
 
 export async function userForSession(request, env) {
-  const token = readCookie(request, SESSION_COOKIE);
+  const token = readCookie(request, cookieName(new URL(request.url)));
   if (!token || token.length > 128) return null;
   const row = await env.DB.prepare(
     'SELECT users.id AS id, users.email AS email, users.display_name AS display_name, users.profile_json AS profile_json FROM sessions JOIN users ON users.id = sessions.user_id WHERE sessions.token_hash = ? AND sessions.expires_at > ?'
@@ -170,10 +181,11 @@ async function handleRequestCode(request, env, url, { json, apiError, readJson }
 
   const now = Date.now();
   const hourAgo = new Date(now - 60 * 60 * 1000).toISOString();
-  const ipHash = await sha256Hex(request.headers.get('cf-connecting-ip') || 'unknown');
+  const ipHash = await sha256Hex(clientIp(request));
   const byEmail = await env.DB.prepare('SELECT COUNT(*) AS n FROM login_codes WHERE email = ? AND created_at > ?').bind(email, hourAgo).first();
   const byIp = await env.DB.prepare('SELECT COUNT(*) AS n FROM login_codes WHERE ip_hash = ? AND created_at > ?').bind(ipHash, hourAgo).first();
   if ((byEmail?.n ?? 0) >= MAX_CODES_PER_EMAIL_HOUR || (byIp?.n ?? 0) >= MAX_CODES_PER_IP_HOUR) {
+    await logSecurityEvent(env, 'auth.code_request_limited', { request, detail: 'email:' + await hashTag(env, email) });
     return apiError(429, 'TOO_MANY_REQUESTS', 'Too many code requests. Wait a while before trying again.');
   }
 
@@ -209,12 +221,14 @@ async function handleVerifyCode(request, env, url, { json, apiError, readJson })
   if (!row || row.expires_at <= now) return apiError(400, 'INVALID_CODE', 'That code is wrong or has expired. Request a new one.');
   if (row.attempts >= MAX_CODE_ATTEMPTS) {
     await env.DB.prepare('DELETE FROM login_codes WHERE id = ?').bind(row.id).run();
+    await logSecurityEvent(env, 'auth.code_lockout', { request, detail: 'email:' + await hashTag(env, email) });
     return apiError(400, 'INVALID_CODE', 'Too many wrong attempts. Request a new code.');
   }
   // Count the attempt before comparing so parallel guesses cannot exceed the limit.
   const bumped = await env.DB.prepare('UPDATE login_codes SET attempts = attempts + 1 WHERE id = ? AND attempts = ?').bind(row.id, row.attempts).run();
   if (!bumped.meta?.changes) return apiError(429, 'TOO_MANY_REQUESTS', 'Please try again.');
   if (!safeEqual(await hashCode(row.salt, email, code), row.code_hash)) {
+    await logSecurityEvent(env, 'auth.code_invalid', { request, detail: 'email:' + await hashTag(env, email) + ' attempt:' + (row.attempts + 1) });
     return apiError(400, 'INVALID_CODE', 'That code is wrong or has expired. Request a new one.');
   }
   await env.DB.prepare('DELETE FROM login_codes WHERE email = ?').bind(email).run();
@@ -248,7 +262,7 @@ async function handleVerifyCode(request, env, url, { json, apiError, readJson })
 }
 
 async function handleLogout(request, env, url, { json }) {
-  const token = readCookie(request, SESSION_COOKIE);
+  const token = readCookie(request, cookieName(url));
   if (token) await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(await sha256Hex(token)).run();
   return json({ signedOut: true }, 200, { 'Set-Cookie': sessionCookie('', url, 0) });
 }
@@ -257,7 +271,15 @@ async function handleLogout(request, env, url, { json }) {
 export async function handleAuthRoutes(request, env, url, helpers) {
   if (!url.pathname.startsWith('/api/auth/')) return null;
   if (request.method !== 'POST') return helpers.apiError(405, 'METHOD_NOT_ALLOWED', 'Method not allowed.');
-  if (crossSiteWrite(request, url)) return helpers.apiError(403, 'CROSS_SITE_REQUEST', 'Cross-site requests are not allowed.');
+  if (crossSiteWrite(request, url)) {
+    await logSecurityEvent(env, 'csrf.blocked', { request, detail: url.pathname });
+    return helpers.apiError(403, 'CROSS_SITE_REQUEST', 'Cross-site requests are not allowed.');
+  }
+  const limited = await rateLimit(env, 'auth:' + await hashTag(env, clientIp(request)), LIMITS.authPerIp);
+  if (!limited.allowed) {
+    if (limited.count === LIMITS.authPerIp.limit + 1) await logSecurityEvent(env, 'auth.ip_rate_limited', { request, detail: url.pathname });
+    return tooManyRequests(helpers, limited.retryAfterSeconds);
+  }
   if (url.pathname === '/api/auth/request') return handleRequestCode(request, env, url, helpers);
   if (url.pathname === '/api/auth/verify') return handleVerifyCode(request, env, url, helpers);
   if (url.pathname === '/api/auth/logout') return handleLogout(request, env, url, helpers);

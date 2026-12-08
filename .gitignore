@@ -8,3 +8,11 @@ dist/
 coverage/
 playwright-report/
 test-results/
+.dev.vars
+.dev.vars.*
+.wrangler/
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
