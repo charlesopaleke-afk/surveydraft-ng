@@ -26,6 +26,8 @@
   "vars": {
     "ACCESS_TEAM_DOMAIN": "https://billowing-forest-47e3.cloudflareaccess.com",
     "ACCESS_AUD": "14320ecc97a7a55a351ef86e975c2b810c93b6210028ab506155c8402cd8dcd0",
-    "MAIL_FROM": "SurveyDraft NG <no-reply@peaksonsurveysolution.com>"
+    "MAIL_FROM": "SurveyDraft NG <no-reply@peaksonsurveysolution.com>",
+    "LEGACY_OWNER_EMAIL": "charlesopaleke@gmail.com",
+    "LEGACY_OWNER_ID": "7d8a068a-628f-50ac-9519-37fc033146a6"
   }
 }
