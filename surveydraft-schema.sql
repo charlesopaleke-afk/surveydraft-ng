@@ -79,3 +79,14 @@ CREATE TABLE IF NOT EXISTS security_events (
 );
 CREATE INDEX IF NOT EXISTS idx_security_events_time ON security_events(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_security_events_type ON security_events(type, created_at DESC);
+
+-- Account recovery: single-use backup codes, stored as salted hashes.
+CREATE TABLE IF NOT EXISTS recovery_codes (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  salt TEXT NOT NULL,
+  code_hash TEXT NOT NULL,
+  used_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_recovery_codes_user ON recovery_codes(user_id);

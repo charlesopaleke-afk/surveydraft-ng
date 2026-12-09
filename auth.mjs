@@ -2,6 +2,7 @@
 // Uses only Web Crypto and D1, so it runs in the Worker and under `node --test`.
 // Sign-up and sign-in are one flow: a valid code for a new email creates the account.
 
+import { issueRecoveryCodes, consumeRecoveryCode, countRecoveryCodes } from './recovery.mjs';
 import { LIMITS, rateLimit, logSecurityEvent, hashTag, clientIp, tooManyRequests } from './security.mjs';
 
 export const CODE_TTL_MS = 10 * 60 * 1000;
@@ -121,8 +122,7 @@ function codeEmailParts(code) {
   };
 }
 
-export async function sendCodeEmail(env, email, code) {
-  const mail = codeEmailParts(code);
+export async function sendMail(env, email, mail) {
   let response;
   if (env.ZEPTOMAIL_TOKEN) {
     const sender = parseSender(env.MAIL_FROM);
@@ -152,6 +152,17 @@ export async function sendCodeEmail(env, email, code) {
     });
   }
   if (!response.ok) throw new Error('Email provider rejected the message (' + response.status + ').');
+}
+
+export async function sendCodeEmail(env, email, code) {
+  return sendMail(env, email, codeEmailParts(code));
+}
+
+// Best-effort heads-up to the account owner; a failure to send never blocks the sign-in.
+export async function sendSecurityNotice(env, email, subject, text) {
+  try {
+    await sendMail(env, email, { subject, text, html: '<p>' + text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n\n/g, '</p><p>') + '</p>' });
+  } catch { /* Not delivered; the event is still logged. */ }
 }
 
 export async function userForSession(request, env) {
@@ -252,13 +263,47 @@ async function handleVerifyCode(request, env, url, { json, apiError, readJson })
   }
   if (!user) return apiError(500, 'ACCOUNT_FAILED', 'The account could not be created. Try again.');
 
+  const cookie = await startSession(env, user.id, url, now);
+  const recoveryCodes = created ? await issueRecoveryCodes(env, user.id) : undefined;
+  return json({ user: publicUser(user), created, ...(recoveryCodes ? { recoveryCodes } : {}) }, created ? 201 : 200, { 'Set-Cookie': cookie });
+}
+
+async function startSession(env, userId, url, now) {
   const token = generateToken();
   await env.DB.prepare('INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)')
-    .bind(await sha256Hex(token), user.id, now, new Date(Date.now() + SESSION_TTL_MS).toISOString()).run();
+    .bind(await sha256Hex(token), userId, now, new Date(Date.now() + SESSION_TTL_MS).toISOString()).run();
   await env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(now).run();
-  return json({ user: publicUser(user), created }, created ? 201 : 200, {
-    'Set-Cookie': sessionCookie(token, url, SESSION_TTL_MS / 1000)
-  });
+  return sessionCookie(token, url, SESSION_TTL_MS / 1000);
+}
+
+// Lost access to the email address: a saved recovery code signs the person in instead.
+async function handleRecover(request, env, url, { json, apiError, readJson }) {
+  const parsed = await readJson(request);
+  if (parsed.error) return apiError(400, 'INVALID_JSON', parsed.error);
+  const email = normalizeEmail(parsed.value?.email);
+  const code = String(parsed.value?.recoveryCode ?? '');
+  if (!email || !code.trim()) return apiError(400, 'INVALID_RECOVERY_CODE', 'Enter your email and one of your recovery codes.');
+  const emailTag = await hashTag(env, email);
+  const limited = await rateLimit(env, 'recover:' + emailTag, { limit: 10, windowSeconds: 3600 });
+  if (!limited.allowed) {
+    await logSecurityEvent(env, 'auth.recovery_limited', { request, detail: 'email:' + emailTag });
+    return tooManyRequests({ apiError }, limited.retryAfterSeconds);
+  }
+  const user = await env.DB.prepare('SELECT id, email, display_name, profile_json FROM users WHERE email = ?').bind(email).first();
+  // The same error for an unknown email and a wrong code, so accounts cannot be probed.
+  const ok = user ? await consumeRecoveryCode(env, user.id, code) : false;
+  if (!ok) {
+    await logSecurityEvent(env, 'auth.recovery_failed', { request, detail: 'email:' + emailTag });
+    return apiError(400, 'INVALID_RECOVERY_CODE', 'That recovery code is not valid or was already used.');
+  }
+  const now = new Date().toISOString();
+  await env.DB.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').bind(now, user.id).run();
+  const cookie = await startSession(env, user.id, url, now);
+  const remaining = await countRecoveryCodes(env, user.id);
+  await logSecurityEvent(env, 'auth.recovery_used', { request, userId: user.id, detail: 'remaining:' + remaining });
+  await sendSecurityNotice(env, user.email, 'A recovery code was used on your SurveyDraft NG account',
+    'A recovery code was just used to sign in to your SurveyDraft NG account. If this was you, no action is needed. You have ' + remaining + ' recovery code(s) left.\n\nIf it was not you, sign in, generate new recovery codes from the Cloud Sync tab so the old ones stop working, and sign out of other devices.');
+  return json({ user: publicUser(user), recoveryCodesRemaining: remaining }, 200, { 'Set-Cookie': cookie });
 }
 
 async function handleLogout(request, env, url, { json }) {
@@ -282,6 +327,7 @@ export async function handleAuthRoutes(request, env, url, helpers) {
   }
   if (url.pathname === '/api/auth/request') return handleRequestCode(request, env, url, helpers);
   if (url.pathname === '/api/auth/verify') return handleVerifyCode(request, env, url, helpers);
+  if (url.pathname === '/api/auth/recover') return handleRecover(request, env, url, helpers);
   if (url.pathname === '/api/auth/logout') return handleLogout(request, env, url, helpers);
   return helpers.apiError(404, 'API_ROUTE_NOT_FOUND', 'API route was not found.');
 }

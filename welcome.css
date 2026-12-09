@@ -49,3 +49,10 @@
 .cloud-auth.auth-panel input{background:#fff;color:#102a33;border-color:#b8c9cf}
 .cloud-auth .auth-note,.cloud-auth .auth-link{color:#4a6b75}
 .auth-loading{min-height:100vh;display:grid;place-items:center;background:#0b2230;color:#cfe7e2;font:600 15px 'DM Sans',sans-serif}
+.recovery-codes{list-style:none;margin:0;padding:12px;display:grid;grid-template-columns:1fr 1fr;gap:8px 14px;border-radius:10px;background:rgba(8,28,40,.7);border:1px dashed rgba(159,216,230,.45)}
+.recovery-codes code{font:600 15px 'DM Mono',ui-monospace,monospace;letter-spacing:.06em;color:#f2fbfa}
+.recovery-actions{display:flex;gap:16px}
+.recovery-confirm{display:flex!important;grid-template-columns:none;align-items:center;gap:8px;font-weight:500!important}
+.recovery-confirm input{height:auto;width:auto}
+.cloud-auth .recovery-codes{background:#f6fafb;border-color:#b8c9cf}
+.cloud-auth .recovery-codes code{color:#102a33}

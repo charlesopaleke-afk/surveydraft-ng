@@ -1,5 +1,6 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
-import { handleAuthRoutes, handleProfile, userForSession, crossSiteWrite, mailConfigured } from "./auth.mjs";
+import { handleAuthRoutes, handleProfile, userForSession, crossSiteWrite, mailConfigured, sendSecurityNotice } from "./auth.mjs";
+import { issueRecoveryCodes, countRecoveryCodes } from "./recovery.mjs";
 import { LIMITS, FILE_LIMITS, rateLimit, logSecurityEvent, hashTag, clientIp, tooManyRequests, isLocalHost } from "./security.mjs";
 
 const SECURITY_HEADERS = {
@@ -456,9 +457,9 @@ export default {
     if (url.pathname === "/api/health") {
       try {
         const result = await env.DB.prepare(
-          "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('projects', 'project_files', 'sync_events', 'users', 'sessions', 'login_codes', 'rate_limits', 'security_events')"
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('projects', 'project_files', 'sync_events', 'users', 'sessions', 'login_codes', 'rate_limits', 'security_events', 'recovery_codes')"
         ).all();
-        const ok = result.results.length === 8 && Boolean(env.FILES);
+        const ok = result.results.length === 9 && Boolean(env.FILES);
         return json({ ok, service: "SurveyDraft NG", timestamp: new Date().toISOString() }, ok ? 200 : 503);
       } catch {
         return json({ ok: false, service: "SurveyDraft NG", timestamp: new Date().toISOString() }, 503);
@@ -516,7 +517,15 @@ export default {
 
       try {
         if (url.pathname === "/api/me" && request.method === "GET") {
-          return json({ user: identity.user });
+          const remaining = identity.user.profile ? await countRecoveryCodes(env, identity.user.id) : null;
+          return json({ user: identity.user, recoveryCodesRemaining: remaining });
+        }
+        if (url.pathname === "/api/recovery-codes" && request.method === "POST") {
+          if (!identity.user.profile) return apiError(400, "RECOVERY_UNAVAILABLE", "Recovery codes belong to SurveyDraft NG accounts. Sign in with an email code to use them.");
+          const recoveryCodes = await issueRecoveryCodes(env, identity.user.id);
+          await logSecurityEvent(env, "auth.recovery_codes_regenerated", { request, userId: identity.user.id });
+          await sendSecurityNotice(env, identity.user.email, "New recovery codes were generated for your SurveyDraft NG account", "New recovery codes were just generated for your account, and your old codes stopped working. If this was not you, sign in again and generate a new set.");
+          return json({ recoveryCodes, recoveryCodesRemaining: recoveryCodes.length }, 201);
         }
         if (url.pathname === "/api/profile" && request.method === "PUT") {
           if (!identity.user.profile) return apiError(400, "PROFILE_UNAVAILABLE", "Profiles belong to SurveyDraft NG accounts. Sign in with an email code to use one.");

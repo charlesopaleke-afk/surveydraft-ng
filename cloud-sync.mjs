@@ -243,3 +243,13 @@ export function signOutAccount() {
 export function saveAccountProfile(profile, name) {
   return request('/api/profile', { method: 'PUT', body: JSON.stringify({ profile, name }) });
 }
+
+// Lost access to the email address: sign in with one saved recovery code.
+export function recoverWithCode(email, recoveryCode) {
+  return request('/api/auth/recover', { method: 'POST', body: JSON.stringify({ email, recoveryCode }) });
+}
+
+// Signed in: replace all recovery codes with a new set (shown once).
+export function regenerateRecoveryCodes() {
+  return request('/api/recovery-codes', { method: 'POST', body: '{}' });
+}
