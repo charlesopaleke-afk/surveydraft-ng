@@ -138,9 +138,9 @@ export function validateProjectPayload(project) {
     !Number.isFinite(Number(point.northing))
   )) return "Project contains invalid coordinate values.";
   if (project.annotations.some(item => !item || typeof item !== "object" || Array.isArray(item))) return "Project annotations must be objects.";
-  if (hasUnsafeStructure(project)) return "Project data contains values that are too deep, too long or not allowed.";
   const size = new TextEncoder().encode(JSON.stringify(project)).byteLength;
   if (size > MAX_JSON_BYTES) return "Project data exceeds the 1 MiB cloud metadata limit.";
+  if (hasUnsafeStructure(project)) return "Project data contains values that are too deep, too long or not allowed.";
   return null;
 }
 
