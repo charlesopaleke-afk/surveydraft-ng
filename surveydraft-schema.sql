@@ -34,15 +34,22 @@ CREATE TABLE IF NOT EXISTS sync_events (
 );
 CREATE INDEX IF NOT EXISTS idx_sync_events_owner_created ON sync_events(owner_id, created_at DESC);
 
--- User accounts (email one-time code sign-in). Each user's projects and files are keyed by users.id.
+-- User accounts (username/email + password; email codes confirm sign-up and reset passwords). Each user's projects and files are keyed by users.id.
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
   email TEXT NOT NULL UNIQUE,
+  username TEXT,
+  phone TEXT NOT NULL DEFAULT '',
+  password_hash TEXT,
+  password_changed_at TEXT,
+  failed_logins INTEGER NOT NULL DEFAULT 0,
+  locked_until TEXT,
   display_name TEXT NOT NULL DEFAULT '',
   profile_json TEXT NOT NULL DEFAULT '{}',
   created_at TEXT NOT NULL,
   last_login_at TEXT NOT NULL
 );
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users(username) WHERE username IS NOT NULL;
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,
   user_id TEXT NOT NULL,
@@ -58,7 +65,9 @@ CREATE TABLE IF NOT EXISTS login_codes (
   attempts INTEGER NOT NULL DEFAULT 0,
   ip_hash TEXT NOT NULL,
   created_at TEXT NOT NULL,
-  expires_at TEXT NOT NULL
+  expires_at TEXT NOT NULL,
+  purpose TEXT NOT NULL DEFAULT 'login',
+  payload TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_login_codes_email ON login_codes(email, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_login_codes_ip ON login_codes(ip_hash, created_at DESC);
@@ -79,14 +88,3 @@ CREATE TABLE IF NOT EXISTS security_events (
 );
 CREATE INDEX IF NOT EXISTS idx_security_events_time ON security_events(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_security_events_type ON security_events(type, created_at DESC);
-
--- Account recovery: single-use backup codes, stored as salted hashes.
-CREATE TABLE IF NOT EXISTS recovery_codes (
-  id TEXT PRIMARY KEY,
-  user_id TEXT NOT NULL,
-  salt TEXT NOT NULL,
-  code_hash TEXT NOT NULL,
-  used_at TEXT,
-  created_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_recovery_codes_user ON recovery_codes(user_id);

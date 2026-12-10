@@ -35,7 +35,6 @@ import { createSurveyPlanModel, renderSurveyPlanSvg, buildSurveyPlanPdf, describ
 import { createSheetText, detectSheetTextCollisions } from './sheet-text.mjs';
 import WelcomeScreen from './WelcomeScreen.jsx';
 import AuthPanel from './AuthPanel.jsx';
-import RecoveryCodes from './RecoveryCodes.jsx';
 import { setWorkspace, getWorkspace, rememberLastUser, lastUserHint } from './workspace.mjs';
 import { isStandaloneDisplay, isIosDevice, installHint } from './pwa-install.mjs';
 import { buildDxf } from './dxf.mjs';
@@ -63,7 +62,6 @@ import {
   uploadCloudFile,
   downloadCloudFile,
   signOutAccount,
-  regenerateRecoveryCodes,
   saveAccountProfile
 } from './cloud-sync.mjs';
 
@@ -683,8 +681,6 @@ export default function App() {
   const [cloudStatus, setCloudStatus] = useState('checking');
   const [offlineAccess, setOfflineAccess] = useState(false);
   const [cloudUser, setCloudUser] = useState(null);
-  const [recoveryRemaining, setRecoveryRemaining] = useState(null);
-  const [freshRecoveryCodes, setFreshRecoveryCodes] = useState(null);
   const [workspaceKey, setWorkspaceKey] = useState('guest');
   const [cloudProjects, setCloudProjects] = useState([]);
   const [cloudSelectedProjectId, setCloudSelectedProjectId] = useState('');
@@ -1038,17 +1034,6 @@ export default function App() {
   };
 
   const SURVEYOR_PROFILE_KEYS = ['surveyorName', 'surveyorRegistration', 'surveyorAddress', 'surveyorPhone', 'surveyorEmail'];
-  const generateRecoveryCodes = async () => {
-    if (!window.confirm('Generate a new set of recovery codes? This replaces your current codes, and the old ones stop working.')) return;
-    setCloudBusy(true); setCloudError('');
-    try {
-      const result = await regenerateRecoveryCodes();
-      setFreshRecoveryCodes(result.recoveryCodes);
-      setRecoveryRemaining(result.recoveryCodesRemaining);
-    } catch (error) { setCloudError(error.message); setCloudNotice(error.message); }
-    setCloudBusy(false);
-  };
-
   const saveSurveyorProfile = async () => {
     setCloudBusy(true); setCloudError('');
     try {
@@ -1066,7 +1051,6 @@ export default function App() {
     try {
       const payload = await getCurrentUser();
       setCloudUser(payload.user ?? null);
-      setRecoveryRemaining(payload.recoveryCodesRemaining ?? null);
       rememberLastUser(payload.user?.id);
       enterWorkspace(payload.user?.id);
       setOfflineAccess(false);
@@ -2380,7 +2364,7 @@ export default function App() {
           <>
             <section className="panel cloud-account-panel">
               <div className="panel-heading">
-                <div><strong>Your account</strong><small>Sign in with an emailed code · your projects and surveyor profile are private to you</small></div>
+                <div><strong>Your account</strong><small>Username and password · your projects and surveyor profile are private to you</small></div>
                 <span className={'cloud-status-pill ' + cloudStatus}>
                   {cloudStatus === 'connected' ? 'Authenticated' :
                     cloudStatus === 'checking' ? 'Checking…' :
@@ -2402,17 +2386,6 @@ export default function App() {
               </div>
               {(cloudStatus === 'signed-out' || cloudStatus === 'error') && (
                 <AuthPanel className="auth-panel cloud-auth" onSignedIn={refreshCloudSession} />
-              )}
-              {cloudStatus === 'connected' && cloudUser?.profile && (
-                <div className="cloud-profile">
-                  <strong>Account recovery</strong>
-                  {freshRecoveryCodes
-                    ? <RecoveryCodes className="auth-panel cloud-auth" codes={freshRecoveryCodes} onDone={() => setFreshRecoveryCodes(null)} />
-                    : <>
-                        <small>{recoveryRemaining === 0 ? 'You have no recovery codes left.' : recoveryRemaining == null ? 'Recovery codes let you sign in if you lose access to your email.' : 'You have ' + recoveryRemaining + ' unused recovery code(s). They sign you in if you lose access to your email.'}</small>
-                        <button type="button" className="button secondary" disabled={cloudBusy} onClick={generateRecoveryCodes}>Generate new recovery codes</button>
-                      </>}
-                </div>
               )}
               {cloudStatus === 'connected' && cloudUser?.profile && (
                 <div className="cloud-profile">

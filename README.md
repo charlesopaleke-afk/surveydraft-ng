@@ -224,7 +224,7 @@ The production build command runs the Node.js test suite first and only invokes 
 
 ## User accounts (sign-up and separate profiles)
 
-Anyone can create an account with an email address. The app emails a 6-digit one-time code (valid 10 minutes, five tries, rate limited); a valid code for a new email creates the account, so sign-up and sign-in are the same step. There are no passwords. Each account has its own cloud projects, files and surveyor profile (name, registration, address, phone, email), which fills Sheet setup when the user signs in.
+Anyone can create an account: full name, email, phone number, username and a password entered twice. A 6-digit code emailed to the address (valid 10 minutes, five tries, rate limited) confirms it before the account is created. Log in with username or email plus password. "Forgot password" emails a reset code, and "Forgot username" emails the username to the address on the account. Each account has its own cloud projects, files and surveyor profile (name, registration, address, phone, email), which fills Sheet setup when the user signs in.
 
 Set up once:
 
@@ -241,10 +241,10 @@ Each signed-in account has its own local workspace on a device: its own browser 
 
 ## Security
 
-- **Sign-in:** email one-time codes (6 digits, 10 minutes, single use, 5 tries, salted hash stored). No passwords exist. Sessions are random 256-bit tokens stored hashed in D1, 30-day expiry, `__Host-` HttpOnly Secure SameSite=Strict cookie.
+- **Sign-in:** username or email + password. Passwords are PBKDF2-SHA-256 with a random salt per password (Workers cap PBKDF2 at 100,000 iterations; stored in each hash and lowerable with `PASSWORD_ITERATIONS`). Minimum 10 characters, common passwords refused. Five wrong passwords pause the account 15 minutes; per-account and per-IP rate limits; the same error for unknown user and wrong password. A password reset ends every session. Sessions are random 256-bit tokens stored hashed in D1, 30-day expiry, `__Host-` HttpOnly Secure SameSite=Strict cookie. Phone numbers are collected but not verified.
 - **Transport and headers:** HTTP is redirected to HTTPS; HSTS, an enforced Content-Security-Policy (no inline or eval scripts), frame/opener/resource isolation and `nosniff` are sent on every response. No CORS headers are sent, so other sites cannot call the API from a browser.
 - **CSRF:** every write must carry a same-origin `Origin` header (or `Sec-Fetch-Site: same-origin`).
 - **Data access:** the database and file store are reachable only through the Worker bindings. Every query is a fixed string with bound parameters and is scoped to the signed-in account; other accounts' projects and files return 404.
 - **Limits:** per-IP limits on sign-in and unauthenticated calls, per-account limits on reads, writes and uploads; 24 MiB per file, 50 files per project, 200 MiB per account; project JSON is size-, depth- and key-checked.
 - **Logging:** failed sign-ins, lock-outs, CSRF blocks, rate-limit trips and upload abuse go to `security_events` (IPs and emails stored as hashes, 90-day retention) and the Worker log. Query with `SELECT * FROM security_events ORDER BY created_at DESC LIMIT 50;`.
-- **Secrets:** only in Cloudflare secrets (see `.env.example`); nothing secret is in the repo or the browser bundle. **Account recovery:** there is no password. Sign-up gives eight single-use recovery codes (shown once, stored as salted hashes, rate limited, owner emailed when one is used). They sign you back in if you lose email access, and Cloud Sync > Account recovery replaces the set. Run `npm i --package-lock-only` and commit `package-lock.json`, then `npm audit`, to pin and check dependencies.
+- **Secrets:** only in Cloudflare secrets (see `.env.example`); nothing secret is in the repo or the browser bundle. **Account recovery:** by email only (reset code or emailed username). Run `npm i --package-lock-only` and commit `package-lock.json`, then `npm audit`, to pin and check dependencies.

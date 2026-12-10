@@ -1000,15 +1000,15 @@ test('earlier local drafts are adopted once by the first account that signs in',
   assert.match(app, /surveydraft-ng-legacy-adopted/);
 });
 
-test('sign-in form offers recovery: confirm codes were saved, recover with a code, regenerate when signed in', () => {
+test('signup asks for name, email, phone, username and the password twice; login takes username or email; both recoveries exist', () => {
   const panel = readFileSync(new URL('./AuthPanel.jsx', import.meta.url), 'utf8');
-  const codes = readFileSync(new URL('./RecoveryCodes.jsx', import.meta.url), 'utf8');
-  const app = readFileSync(new URL('./App.jsx', import.meta.url), 'utf8');
-  assert.match(panel, /recoverWithCode\(/);
-  assert.match(panel, /Use a recovery code/);
-  assert.match(panel, /Wrong email\? Change it/);
-  assert.match(panel, /result\.created && result\.recoveryCodes/);
-  assert.match(codes, /disabled=\{!saved\}/);
-  assert.match(app, /regenerateRecoveryCodes\(\)/);
-  assert.match(app, /<RecoveryCodes /);
+  const client = readFileSync(new URL('./cloud-sync.mjs', import.meta.url), 'utf8');
+  for (const label of ['Full name', 'Email', 'Phone number', 'Username', 'Password', 'Repeat password']) assert.match(panel, new RegExp('>' + label + '\\s*\\n?\\s*(<|\\{)|label="' + label + '"'), label);
+  assert.match(panel, /autoComplete="new-password"/);
+  assert.match(panel, /Username or email/);
+  assert.match(panel, /autoComplete="current-password"/);
+  assert.match(panel, /Forgot password\?/);
+  assert.match(panel, /Forgot username\?/);
+  for (const fn of ['signupStart', 'signupVerify', 'loginWithPassword', 'forgotPassword', 'resetPassword', 'forgotUsername']) assert.match(client, new RegExp('export function ' + fn));
+  assert.doesNotMatch(panel + client, /recoverWithCode|requestSignInCode|RecoveryCodes/);
 });

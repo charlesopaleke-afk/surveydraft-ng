@@ -43,18 +43,21 @@ async function setup() {
   const realFetch = globalThis.fetch;
   globalThis.fetch = async (url, init) => { sent.push(JSON.parse(init.body)); return new Response('{}', { status: 200 }); };
   const quiet = console.warn; console.warn = () => {};
-  const env = { DB: d1(db), FILES: kv(), RESEND_API_KEY: 'k', MAIL_FROM: 'App <no-reply@example.com>', ASSETS: { fetch: async () => new Response('<html></html>', { headers: { 'content-type': 'text/html' } }) } };
+  const env = { DB: d1(db), FILES: kv(), RESEND_API_KEY: 'k', MAIL_FROM: 'App <no-reply@example.com>', PASSWORD_ITERATIONS: '1000', ASSETS: { fetch: async () => new Response('<html></html>', { headers: { 'content-type': 'text/html' } }) } };
   const call = (path, { method = 'GET', body, cookie, headers = {}, origin = 'https://app.test' } = {}) =>
     worker.fetch(new Request('https://app.test' + path, {
       method,
       headers: { ...(origin ? { origin } : {}), ...(cookie ? { cookie } : {}), ...headers },
       body: body === undefined ? undefined : (typeof body === 'string' || body instanceof Uint8Array ? body : JSON.stringify(body))
     }), env);
+  const PASSWORD = 'correct-horse-battery';
   const signIn = async email => {
-    await call('/api/auth/request', { method: 'POST', body: { email } });
+    const username = email.split('@')[0] + '_user';
+    const fields = { fullName: 'Test Surveyor', email, phone: '+2348012345678', username, password: PASSWORD, confirmPassword: PASSWORD };
+    await call('/api/auth/signup/start', { method: 'POST', body: fields });
     const code = sent.at(-1).text.match(/\b(\d{6})\b/)[1];
-    const res = await call('/api/auth/verify', { method: 'POST', body: { email, code } });
-    return { res, cookie: res.headers.get('set-cookie').split(';')[0] };
+    const res = await call('/api/auth/signup/verify', { method: 'POST', body: { email, code } });
+    return { res, cookie: res.headers.get('set-cookie').split(';')[0], username, password: PASSWORD, fields };
   };
   return { db, env, call, signIn, sent, restore: () => { globalThis.fetch = realFetch; console.warn = quiet; } };
 }
@@ -156,7 +159,7 @@ test('writes without a same-site Origin are refused, and the attempt is logged',
   const ok = await s.call('/api/projects', { method: 'POST', body: { project: project() }, cookie });
   assert.equal(ok.status, 201);
   assert.ok(s.db.prepare("SELECT COUNT(*) AS n FROM security_events WHERE type = 'csrf.blocked'").get().n >= 3);
-  const authEvil = await s.call('/api/auth/request', { method: 'POST', body: { email: 'x@example.com' }, origin: 'https://evil.test' });
+  const authEvil = await s.call('/api/auth/login', { method: 'POST', body: { identifier: 'x', password: 'y' }, origin: 'https://evil.test' });
   assert.equal(authEvil.status, 403);
 });
 
@@ -205,17 +208,17 @@ test('unauthenticated API floods are rate limited and logged', needs, async t =>
   assert.equal(s.db.prepare("SELECT COUNT(*) AS n FROM security_events WHERE type = 'api.unauthenticated_flood'").get().n, 1);
 });
 
-test('sign-in attempts are rate limited per IP; wrong codes and lockouts are logged without raw emails', needs, async t => {
+test('login attempts are rate limited per IP and per account; failures and lockouts are logged without raw identifiers', needs, async t => {
   const s = await setup(); t.after(s.restore);
-  await s.call('/api/auth/request', { method: 'POST', body: { email: 'ada@example.com' } });
-  const right = s.sent.at(-1).text.match(/\b(\d{6})\b/)[1]; const wrong = right === '000000' ? '111111' : '000000';
-  for (let i = 0; i < 6; i += 1) await s.call('/api/auth/verify', { method: 'POST', body: { email: 'ada@example.com', code: wrong } });
+  await s.signIn('ada@example.com');
+  const login = (identifier, password) => s.call('/api/auth/login', { method: 'POST', body: { identifier, password } });
+  for (let i = 0; i < 5; i += 1) assert.equal((await login('ada_user', 'wrong-password-' + i)).status, 401);
   const types = s.db.prepare('SELECT type, detail FROM security_events').all();
-  assert.ok(types.some(e => e.type === 'auth.code_invalid'));
-  assert.ok(types.some(e => e.type === 'auth.code_lockout'));
-  assert.ok(types.every(e => !/ada@example\.com/.test(e.detail)), 'emails are logged as hashes only');
+  assert.ok(types.some(e => e.type === 'auth.login_failed'));
+  assert.ok(types.some(e => e.type === 'auth.account_locked'));
+  assert.ok(types.every(e => !/ada/.test(e.detail)), 'identifiers are logged as hashes only');
   let blocked = false;
-  for (let i = 0; i < 45; i += 1) { const r = await s.call('/api/auth/verify', { method: 'POST', body: { email: 'z' + i + '@example.com', code: '123456' } }); if (r.status === 429) { blocked = true; break; } }
+  for (let i = 0; i < 45; i += 1) { const r = await login('z' + i + 'zz', 'whatever-123'); if (r.status === 429) { blocked = true; break; } }
   assert.ok(blocked, 'the per-IP auth limit trips');
   assert.ok(s.db.prepare("SELECT COUNT(*) AS n FROM security_events WHERE type = 'auth.ip_rate_limited'").get().n >= 1);
 });
@@ -249,16 +252,17 @@ test('uploads are limited by size, by files per project and by total storage', n
 });
 
 // --- 17 expiring links (one-time codes) ------------------------------------------------------
-test('sign-in codes expire and cannot be reused', needs, async t => {
+test('sign-up and reset codes expire and cannot be reused', needs, async t => {
   const s = await setup(); t.after(s.restore);
-  await s.call('/api/auth/request', { method: 'POST', body: { email: 'ada@example.com' } });
+  const fields = { fullName: 'Ada Obi', email: 'ada@example.com', phone: '+2348012345678', username: 'ada_obi', password: 'correct-horse-battery', confirmPassword: 'correct-horse-battery' };
+  await s.call('/api/auth/signup/start', { method: 'POST', body: fields });
   const code = s.sent.at(-1).text.match(/\b(\d{6})\b/)[1];
   s.db.prepare("UPDATE login_codes SET expires_at = '2000-01-01T00:00:00.000Z'").run();
-  assert.equal((await s.call('/api/auth/verify', { method: 'POST', body: { email: 'ada@example.com', code } })).status, 400);
-  await s.call('/api/auth/request', { method: 'POST', body: { email: 'ada@example.com' } });
+  assert.equal((await s.call('/api/auth/signup/verify', { method: 'POST', body: { email: 'ada@example.com', code } })).status, 400);
+  await s.call('/api/auth/signup/start', { method: 'POST', body: fields });
   const fresh = s.sent.at(-1).text.match(/\b(\d{6})\b/)[1];
-  assert.equal((await s.call('/api/auth/verify', { method: 'POST', body: { email: 'ada@example.com', code: fresh } })).status, 201);
-  assert.equal((await s.call('/api/auth/verify', { method: 'POST', body: { email: 'ada@example.com', code: fresh } })).status, 400);
+  assert.equal((await s.call('/api/auth/signup/verify', { method: 'POST', body: { email: 'ada@example.com', code: fresh } })).status, 201);
+  assert.equal((await s.call('/api/auth/signup/verify', { method: 'POST', body: { email: 'ada@example.com', code: fresh } })).status, 400);
 });
 
 // --- 10 parameterised queries, 2/11 secrets, 7 XSS, 20 debug, 23 exposed files ----------------
@@ -308,53 +312,4 @@ test('only the built app is served: project files and docs are not in the asset 
   const copied = [...vite.matchAll(/'([^']+\.(?:js|webmanifest|svg|png))'/g)].map(m => m[1]);
   assert.ok(copied.length >= 8);
   for (const file of copied) assert.doesNotMatch(file, /\.(md|sql|env|test)|^worker\.js$|auth\.mjs|wrangler/);
-});
-
-// --- account recovery ------------------------------------------------------------------------
-test('sign-up returns recovery codes once; they sign you back in, are single-use, stored hashed and rate limited', needs, async t => {
-  const s = await setup(); t.after(s.restore);
-  const first = await s.signIn('ada@example.com');
-  const body = await first.res.json();
-  assert.equal(body.created, true);
-  assert.equal(body.recoveryCodes.length, 8);
-  assert.ok(body.recoveryCodes.every(c => /^[2-9A-HJKMNP-Z]{5}-[2-9A-HJKMNP-Z]{5}$/.test(c)));
-  assert.equal(new Set(body.recoveryCodes).size, 8);
-  const stored = s.db.prepare('SELECT code_hash, salt FROM recovery_codes').all();
-  assert.equal(stored.length, 8);
-  assert.ok(stored.every(r => !body.recoveryCodes.some(c => r.code_hash.includes(c.replace('-', '')))), 'only hashes are stored');
-  const again = await s.signIn('ada@example.com');
-  assert.equal((await again.res.json()).recoveryCodes, undefined, 'returning sign-ins do not mint codes');
-
-  const recover = (email, code) => s.call('/api/auth/recover', { method: 'POST', body: { email, recoveryCode: code } });
-  const lower = body.recoveryCodes[0].toLowerCase().replace('-', ' ');
-  const ok = await recover('ADA@example.com', lower);
-  assert.equal(ok.status, 200);
-  assert.match(ok.headers.get('set-cookie'), /^__Host-sd_session=.*HttpOnly.*SameSite=Strict/);
-  assert.equal((await ok.json()).recoveryCodesRemaining, 7);
-  const cookie = ok.headers.get('set-cookie').split(';')[0];
-  assert.equal((await s.call('/api/me', { cookie })).status, 200);
-  assert.equal((await recover('ada@example.com', body.recoveryCodes[0])).status, 400, 'a used code cannot be reused');
-  assert.equal((await recover('nobody@example.com', body.recoveryCodes[1])).status, 400);
-  assert.equal((await recover('ada@example.com', 'AAAAA-AAAAA')).status, 400);
-  assert.ok(s.sent.some(m => /recovery code was used/i.test(m.subject)), 'the owner is emailed');
-  const types = s.db.prepare('SELECT type FROM security_events').all().map(e => e.type);
-  for (const type of ['auth.recovery_used', 'auth.recovery_failed']) assert.ok(types.includes(type), type);
-  let limited = false;
-  for (let i = 0; i < 12; i += 1) if ((await recover('ada@example.com', 'ZZZZZ-ZZZZZ')).status === 429) { limited = true; break; }
-  assert.ok(limited, 'guessing is rate limited per account');
-});
-
-test('signed-in users can see how many codes are left and replace the whole set', needs, async t => {
-  const s = await setup(); t.after(s.restore);
-  const { res, cookie } = await s.signIn('ada@example.com');
-  const old = (await res.json()).recoveryCodes;
-  assert.equal((await (await s.call('/api/me', { cookie })).json()).recoveryCodesRemaining, 8);
-  assert.equal((await s.call('/api/recovery-codes', { method: 'POST', body: {} })).status, 401);
-  const fresh = await s.call('/api/recovery-codes', { method: 'POST', body: {}, cookie });
-  assert.equal(fresh.status, 201);
-  const codes = (await fresh.json()).recoveryCodes;
-  assert.equal(codes.length, 8);
-  const use = code => s.call('/api/auth/recover', { method: 'POST', body: { email: 'ada@example.com', recoveryCode: code } });
-  assert.equal((await use(old[0])).status, 400, 'old codes stop working');
-  assert.equal((await use(codes[0])).status, 200);
 });

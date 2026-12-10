@@ -227,14 +227,15 @@ export function planCloudSync({ localRecord, remote, baseline, sameContent }) {
   return { action: 'update', expectedUpdatedAt: remote.updatedAt };
 }
 
-// Account sign-up / sign-in by emailed one-time code. Same flow for new and returning users.
-export function requestSignInCode(email) {
-  return request('/api/auth/request', { method: 'POST', body: JSON.stringify({ email }) });
-}
+// Accounts: sign-up is confirmed by an emailed code; sign-in is username-or-email + password.
+const post = (path, body) => request(path, { method: 'POST', body: JSON.stringify(body) });
 
-export function verifySignInCode(email, code, name = '') {
-  return request('/api/auth/verify', { method: 'POST', body: JSON.stringify({ email, code, name }) });
-}
+export function signupStart(fields) { return post('/api/auth/signup/start', fields); }
+export function signupVerify(email, code) { return post('/api/auth/signup/verify', { email, code }); }
+export function loginWithPassword(identifier, password) { return post('/api/auth/login', { identifier, password }); }
+export function forgotPassword(identifier) { return post('/api/auth/password/forgot', { identifier }); }
+export function resetPassword(fields) { return post('/api/auth/password/reset', fields); }
+export function forgotUsername(email) { return post('/api/auth/username/forgot', { email }); }
 
 export function signOutAccount() {
   return request('/api/auth/logout', { method: 'POST', body: '{}' });
@@ -242,14 +243,4 @@ export function signOutAccount() {
 
 export function saveAccountProfile(profile, name) {
   return request('/api/profile', { method: 'PUT', body: JSON.stringify({ profile, name }) });
-}
-
-// Lost access to the email address: sign in with one saved recovery code.
-export function recoverWithCode(email, recoveryCode) {
-  return request('/api/auth/recover', { method: 'POST', body: JSON.stringify({ email, recoveryCode }) });
-}
-
-// Signed in: replace all recovery codes with a new set (shown once).
-export function regenerateRecoveryCodes() {
-  return request('/api/recovery-codes', { method: 'POST', body: '{}' });
 }

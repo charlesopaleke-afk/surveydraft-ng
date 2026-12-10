@@ -113,12 +113,12 @@ export default function WelcomeScreen({ status, error = '', onSignedIn }) {
           </ul>
           <SurveyIllustration />
         </section>
-        <section className="welcome-card" aria-label="Sign in">
+        <section className="welcome-card" aria-label="Log in or sign up">
           <div className="welcome-card-head">
             <span className="welcome-lock" aria-hidden="true">◈</span>
             <div><strong>Surveyor workspace</strong><small>Your account &amp; cloud sync</small></div>
           </div>
-          <p>Create your account or sign in with just your email to open your workspace. We send a one-time code, so there is no password to remember. Your projects and surveyor details stay separate from everyone else's.</p>
+          <p>Log in with your username or email and password, or create an account to open your own workspace. Your projects and surveyor details stay separate from everyone else's.</p>
           {checking
             ? <button type="button" className="welcome-primary" disabled>Checking session…</button>
             : <AuthPanel onSignedIn={onSignedIn} />}

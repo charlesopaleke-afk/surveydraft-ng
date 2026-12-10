@@ -1,108 +1,209 @@
 import { useState } from 'react';
-import { requestSignInCode, verifySignInCode, recoverWithCode } from './cloud-sync.mjs';
-import RecoveryCodes from './RecoveryCodes.jsx';
+import { signupStart, signupVerify, loginWithPassword, forgotPassword, resetPassword, forgotUsername } from './cloud-sync.mjs';
 
-// Email one-time-code sign-up / sign-in, with a recovery-code route for people who have lost
-// access to their email. There is no password to lose or reset.
+// Sign up (full name, email, phone, username, password twice, then an emailed confirmation code),
+// log in with username or email + password, and recover a forgotten password or username by email.
+
+function PasswordField({ label, value, onChange, autoComplete, show, hint, ...rest }) {
+  return (
+    <label>{label}
+      <input type={show ? 'text' : 'password'} autoComplete={autoComplete} value={value} onChange={event => onChange(event.target.value)} maxLength={128} required {...rest} />
+      {hint && <small className="auth-note">{hint}</small>}
+    </label>
+  );
+}
+
+function passwordHint(password, confirm) {
+  if (!password) return 'At least 10 characters. Avoid your name, username or common passwords.';
+  if (password.length < 10) return (10 - password.length) + ' more character(s) needed.';
+  if (confirm && password !== confirm) return 'The two passwords do not match yet.';
+  return confirm ? 'Passwords match.' : 'Length is fine. Now repeat it below.';
+}
+
 export default function AuthPanel({ onSignedIn, className = 'auth-panel' }) {
-  const [step, setStep] = useState('email'); // email | code | recover | codes
-  const [email, setEmail] = useState('');
-  const [name, setName] = useState('');
-  const [code, setCode] = useState('');
-  const [recoveryCode, setRecoveryCode] = useState('');
-  const [newCodes, setNewCodes] = useState([]);
-  const [signedInUser, setSignedInUser] = useState(null);
+  const [view, setView] = useState('login'); // login | signup | signup-code | forgot | reset | forgot-username | sent
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [resent, setResent] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [show, setShow] = useState(false);
 
-  const sendCode = async event => {
-    event?.preventDefault();
+  const [identifier, setIdentifier] = useState('');
+  const [password, setPassword] = useState('');
+
+  const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  const [username, setUsername] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [code, setCode] = useState('');
+
+  const go = next => { setView(next); setError(''); setNotice(''); setCode(''); };
+  const run = async work => {
     if (busy) return;
-    setBusy(true); setError(''); setResent(false);
-    try {
-      await requestSignInCode(email.trim());
-      setStep('code'); setCode(''); setResent(step === 'code');
-    } catch (err) { setError(err.message); }
+    setBusy(true); setError(''); setNotice('');
+    try { await work(); } catch (err) { setError(err.message); }
     setBusy(false);
   };
 
-  const confirmCode = async event => {
-    event.preventDefault();
-    if (busy) return;
-    setBusy(true); setError('');
-    try {
-      const result = await verifySignInCode(email.trim(), code.trim(), name.trim());
-      if (result.created && result.recoveryCodes?.length) {
-        setSignedInUser(result.user); setNewCodes(result.recoveryCodes); setStep('codes'); setBusy(false);
-        return;
-      }
-      await onSignedIn?.(result.user, result.created === true);
-    } catch (err) { setError(err.message); setBusy(false); }
-  };
+  const login = event => { event.preventDefault(); run(async () => {
+    const result = await loginWithPassword(identifier.trim(), password);
+    setPassword('');
+    await onSignedIn?.(result.user, false);
+  }); };
 
-  const recover = async event => {
-    event.preventDefault();
-    if (busy) return;
-    setBusy(true); setError('');
-    try {
-      const result = await recoverWithCode(email.trim(), recoveryCode.trim());
-      await onSignedIn?.(result.user, false);
-    } catch (err) { setError(err.message); setBusy(false); }
-  };
+  const startSignup = event => { event.preventDefault(); run(async () => {
+    await signupStart({ fullName: fullName.trim(), email: email.trim(), phone: phone.trim(), username: username.trim(), password: newPassword, confirmPassword });
+    setView('signup-code'); setCode('');
+  }); };
 
-  if (step === 'codes') {
-    return <RecoveryCodes className={className} codes={newCodes} onDone={() => onSignedIn?.(signedInUser, true)} />;
-  }
+  const finishSignup = event => { event.preventDefault(); run(async () => {
+    const result = await signupVerify(email.trim(), code.trim());
+    setNewPassword(''); setConfirmPassword('');
+    await onSignedIn?.(result.user, true);
+  }); };
 
-  if (step === 'recover') {
+  const startForgot = event => { event.preventDefault(); run(async () => {
+    await forgotPassword(identifier.trim());
+    setView('reset'); setCode(''); setNewPassword(''); setConfirmPassword('');
+    setNotice('If that account exists, we emailed a 6-digit code to its address.');
+  }); };
+
+  const finishReset = event => { event.preventDefault(); run(async () => {
+    await resetPassword({ identifier: identifier.trim(), code: code.trim(), newPassword, confirmPassword, ...(username.trim() ? { username: username.trim() } : {}) });
+    setNewPassword(''); setConfirmPassword(''); setPassword('');
+    setView('login'); setNotice('Password changed. Sign in with your new password.');
+  }); };
+
+  const sendUsername = event => { event.preventDefault(); run(async () => {
+    await forgotUsername(email.trim());
+    setView('sent');
+  }); };
+
+  const showToggle = (
+    <label className="auth-check">
+      <input type="checkbox" checked={show} onChange={event => setShow(event.target.checked)} /> Show passwords
+    </label>
+  );
+  const status = <>
+    {notice && <p className="auth-note" role="status">{notice}</p>}
+    {error && <p className="auth-error" role="alert">{error}</p>}
+  </>;
+
+  if (view === 'signup') {
+    const ready = fullName.trim() && email.trim() && phone.trim() && username.trim() && newPassword.length >= 10 && newPassword === confirmPassword;
     return (
-      <form className={className} onSubmit={recover}>
-        <p><strong>Lost access to your email?</strong> Sign in with one of the recovery codes you saved when you created your account. Each code works once.</p>
-        <label>Account email
-          <input type="email" autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} required />
+      <form className={className} onSubmit={startSignup}>
+        <label>Full name
+          <input autoComplete="name" value={fullName} onChange={event => setFullName(event.target.value)} maxLength={80} required />
         </label>
-        <label>Recovery code
-          <input value={recoveryCode} onChange={event => setRecoveryCode(event.target.value)} placeholder="XXXXX-XXXXX" autoCapitalize="characters" spellCheck={false} maxLength={14} required />
+        <label>Email
+          <input type="email" autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} placeholder="you@firm.com" required />
         </label>
-        {error && <p className="auth-error" role="alert">{error}</p>}
-        <button type="submit" className="welcome-primary" disabled={busy || !email.trim() || !recoveryCode.trim()}>{busy ? 'Checking…' : 'Sign in with recovery code'}</button>
-        <button type="button" className="auth-link" onClick={() => { setStep('email'); setError(''); }}>Back to email sign-in</button>
-        <small className="auth-note">No recovery codes saved? Without access to your email we cannot verify who you are, so we cannot restore the account. Once you are in, generate a new set from the Cloud Sync tab.</small>
+        <label>Phone number
+          <input type="tel" autoComplete="tel" value={phone} onChange={event => setPhone(event.target.value)} placeholder="+2348012345678" required />
+        </label>
+        <label>Username
+          <input autoComplete="username" value={username} onChange={event => setUsername(event.target.value)} maxLength={30} autoCapitalize="none" spellCheck={false} required />
+          <small className="auth-note">3 to 30 letters, numbers, dots, dashes or underscores.</small>
+        </label>
+        <PasswordField label="Password" value={newPassword} onChange={setNewPassword} autoComplete="new-password" show={show} hint={passwordHint(newPassword, confirmPassword)} />
+        <PasswordField label="Repeat password" value={confirmPassword} onChange={setConfirmPassword} autoComplete="new-password" show={show} />
+        {showToggle}
+        {status}
+        <button type="submit" className="welcome-primary" disabled={busy || !ready}>{busy ? 'Sending code…' : 'Create account'}</button>
+        <small className="auth-note">We email a 6-digit code to confirm your address before the account is created.</small>
+        <button type="button" className="auth-link" onClick={() => go('login')}>Already have an account? Log in</button>
       </form>
     );
   }
 
-  if (step === 'code') {
+  if (view === 'signup-code') {
     return (
-      <form className={className} onSubmit={confirmCode}>
+      <form className={className} onSubmit={finishSignup}>
         <p>We emailed a 6-digit code to <strong>{email.trim()}</strong>. It expires in 10 minutes.</p>
-        {resent && <p className="auth-note" role="status">A new code was sent. Older codes no longer work.</p>}
-        <label>Sign-in code
+        <label>Confirmation code
           <input inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6} value={code} onChange={event => setCode(event.target.value.replace(/\D/g, ''))} autoFocus required />
         </label>
-        {error && <p className="auth-error" role="alert">{error}</p>}
-        <button type="submit" className="welcome-primary" disabled={busy || code.length !== 6}>{busy ? 'Checking…' : 'Verify and continue'}</button>
-        <small className="auth-note">Nothing arrived? Check spam, and check the address above is spelled correctly.</small>
-        <button type="button" className="auth-link" onClick={() => { setStep('email'); setError(''); }}>Wrong email? Change it</button>
-        <button type="button" className="auth-link" onClick={sendCode} disabled={busy}>Send a new code</button>
-        <button type="button" className="auth-link" onClick={() => { setStep('recover'); setError(''); }}>Can't open this email? Use a recovery code</button>
+        {status}
+        <button type="submit" className="welcome-primary" disabled={busy || code.length !== 6}>{busy ? 'Checking…' : 'Confirm and create account'}</button>
+        <small className="auth-note">Nothing arrived? Check spam and the spelling of the address above.</small>
+        <button type="button" className="auth-link" onClick={() => go('signup')}>Wrong email? Go back</button>
+        <button type="button" className="auth-link" disabled={busy} onClick={startSignup}>Send a new code</button>
       </form>
+    );
+  }
+
+  if (view === 'forgot') {
+    return (
+      <form className={className} onSubmit={startForgot}>
+        <p><strong>Forgot your password?</strong> Enter your username or email and we will email a code to the address on the account.</p>
+        <label>Username or email
+          <input autoComplete="username" value={identifier} onChange={event => setIdentifier(event.target.value)} autoCapitalize="none" spellCheck={false} required />
+        </label>
+        {status}
+        <button type="submit" className="welcome-primary" disabled={busy || !identifier.trim()}>{busy ? 'Sending…' : 'Email me a reset code'}</button>
+        <button type="button" className="auth-link" onClick={() => go('login')}>Back to log in</button>
+      </form>
+    );
+  }
+
+  if (view === 'reset') {
+    return (
+      <form className={className} onSubmit={finishReset}>
+        <label>Reset code
+          <input inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6} value={code} onChange={event => setCode(event.target.value.replace(/\D/g, ''))} autoFocus required />
+        </label>
+        <label>Username <small>(only if your account has none yet)</small>
+          <input autoComplete="username" value={username} onChange={event => setUsername(event.target.value)} maxLength={30} autoCapitalize="none" spellCheck={false} />
+        </label>
+        <PasswordField label="New password" value={newPassword} onChange={setNewPassword} autoComplete="new-password" show={show} hint={passwordHint(newPassword, confirmPassword)} />
+        <PasswordField label="Repeat new password" value={confirmPassword} onChange={setConfirmPassword} autoComplete="new-password" show={show} />
+        {showToggle}
+        {status}
+        <button type="submit" className="welcome-primary" disabled={busy || code.length !== 6 || newPassword.length < 10 || newPassword !== confirmPassword}>{busy ? 'Saving…' : 'Set new password'}</button>
+        <small className="auth-note">Changing the password signs you out on every device.</small>
+        <button type="button" className="auth-link" onClick={() => go('forgot')}>Send a new code</button>
+        <button type="button" className="auth-link" onClick={() => go('login')}>Back to log in</button>
+      </form>
+    );
+  }
+
+  if (view === 'forgot-username') {
+    return (
+      <form className={className} onSubmit={sendUsername}>
+        <p><strong>Forgot your username?</strong> Enter the email on your account and we will send the username to that address.</p>
+        <label>Email
+          <input type="email" autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} required />
+        </label>
+        {status}
+        <button type="submit" className="welcome-primary" disabled={busy || !email.trim()}>{busy ? 'Sending…' : 'Email me my username'}</button>
+        <button type="button" className="auth-link" onClick={() => go('login')}>Back to log in</button>
+      </form>
+    );
+  }
+
+  if (view === 'sent') {
+    return (
+      <div className={className}>
+        <p>If an account uses <strong>{email.trim()}</strong>, we have emailed its username there. Check your spam folder if it does not arrive.</p>
+        <button type="button" className="welcome-primary" onClick={() => go('login')}>Back to log in</button>
+      </div>
     );
   }
 
   return (
-    <form className={className} onSubmit={sendCode}>
-      <label>Email
-        <input type="email" autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} placeholder="you@firm.com" required />
+    <form className={className} onSubmit={login}>
+      <label>Username or email
+        <input autoComplete="username" value={identifier} onChange={event => setIdentifier(event.target.value)} autoCapitalize="none" spellCheck={false} required />
       </label>
-      <label>Your name <small>(new accounts)</small>
-        <input autoComplete="name" value={name} onChange={event => setName(event.target.value)} maxLength={80} placeholder="Surveyor name" />
-      </label>
-      {error && <p className="auth-error" role="alert">{error}</p>}
-      <button type="submit" className="welcome-primary" disabled={busy || !email.trim()}>{busy ? 'Sending code…' : 'Email me a sign-in code'}</button>
-      <small className="auth-note">There is no password to forget: we email a one-time code each time. Double-check the spelling, because the email becomes your account. New here? We create your account on first sign-in and give you recovery codes to keep.</small>
-      <button type="button" className="auth-link" onClick={() => { setStep('recover'); setError(''); }}>Lost access to your email? Use a recovery code</button>
+      <PasswordField label="Password" value={password} onChange={setPassword} autoComplete="current-password" show={show} />
+      {showToggle}
+      {status}
+      <button type="submit" className="welcome-primary" disabled={busy || !identifier.trim() || !password}>{busy ? 'Logging in…' : 'Log in'}</button>
+      <button type="button" className="auth-link" onClick={() => go('forgot')}>Forgot password?</button>
+      <button type="button" className="auth-link" onClick={() => go('forgot-username')}>Forgot username?</button>
+      <button type="button" className="auth-link" onClick={() => { go('signup'); setNewPassword(''); setConfirmPassword(''); }}>New here? Create an account</button>
     </form>
   );
 }
