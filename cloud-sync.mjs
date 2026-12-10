@@ -231,7 +231,7 @@ export function planCloudSync({ localRecord, remote, baseline, sameContent }) {
 const post = (path, body) => request(path, { method: 'POST', body: JSON.stringify(body) });
 
 export function signupStart(fields) { return post('/api/auth/signup/start', fields); }
-export function signupVerify(email, code) { return post('/api/auth/signup/verify', { email, code }); }
+export function signupVerify(email, code, password) { return post('/api/auth/signup/verify', { email, code, password }); }
 export function loginWithPassword(identifier, password) { return post('/api/auth/login', { identifier, password }); }
 export function forgotPassword(identifier) { return post('/api/auth/password/forgot', { identifier }); }
 export function resetPassword(fields) { return post('/api/auth/password/reset', fields); }

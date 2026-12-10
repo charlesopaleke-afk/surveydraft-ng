@@ -58,7 +58,7 @@ export default function AuthPanel({ onSignedIn, className = 'auth-panel' }) {
   }); };
 
   const finishSignup = event => { event.preventDefault(); run(async () => {
-    const result = await signupVerify(email.trim(), code.trim());
+    const result = await signupVerify(email.trim(), code.trim(), newPassword);
     setNewPassword(''); setConfirmPassword('');
     await onSignedIn?.(result.user, true);
   }); };

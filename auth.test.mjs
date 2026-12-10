@@ -83,7 +83,7 @@ async function register(s, over = {}) {
   const fields = person(over);
   const start = await s.call('/api/auth/signup/start', fields);
   assert.equal(start.status, 200, JSON.stringify(await start.clone().json()));
-  const res = await s.call('/api/auth/signup/verify', { email: fields.email, code: codeFrom(s.sent) });
+  const res = await s.call('/api/auth/signup/verify', { email: fields.email, code: codeFrom(s.sent), password: fields.password });
   assert.equal(res.status, 201);
   return { res, cookie: cookieFrom(res), fields, body: await res.clone().json() };
 }
@@ -135,7 +135,7 @@ test('sign-up needs every field, then an emailed code, and creates a separate ac
   const row = s.db.prepare('SELECT * FROM users').get();
   assert.equal(row.username, 'ada_obi'); assert.equal(row.phone, '+2348012345678'); assert.equal(row.display_name, 'Ada Obi');
   assert.match(row.password_hash, /^pbkdf2-sha256\$1000\$/); assert.ok(!row.password_hash.includes(PW));
-  const stored = s.db.prepare('SELECT payload, code_hash FROM login_codes').all();
+  const stored = s.db.prepare('SELECT payload FROM login_codes').all();
   assert.equal(stored.length, 0, 'used codes are removed');
   const setCookie = ada.res.headers.get('set-cookie');
   for (const flag of [/^__Host-sd_session=/, /HttpOnly/, /SameSite=Strict/, /Secure/]) assert.match(setCookie, flag);
@@ -155,12 +155,12 @@ test('the pending sign-up holds the hashed password only and is useless with a w
   const pending = s.db.prepare('SELECT payload FROM login_codes').get().payload;
   assert.ok(!pending.includes(PW), 'the plain password is never stored');
   const right = codeFrom(s.sent); const wrong = right === '000000' ? '111111' : '000000';
-  for (let i = 0; i < MAX_CODE_ATTEMPTS; i += 1) assert.equal((await s.call('/api/auth/signup/verify', { email: 'ada@example.com', code: wrong })).status, 400);
-  assert.equal((await s.call('/api/auth/signup/verify', { email: 'ada@example.com', code: right })).status, 400, 'locked out after too many wrong codes');
+  for (let i = 0; i < MAX_CODE_ATTEMPTS; i += 1) assert.equal((await s.call('/api/auth/signup/verify', { email: 'ada@example.com', code: wrong, password: PW })).status, 400);
+  assert.equal((await s.call('/api/auth/signup/verify', { email: 'ada@example.com', code: right, password: PW })).status, 400, 'locked out after too many wrong codes');
   assert.equal(s.db.prepare('SELECT COUNT(*) AS n FROM users').get().n, 0);
   await s.call('/api/auth/signup/start', person());
   s.db.prepare("UPDATE login_codes SET expires_at = '2000-01-01T00:00:00.000Z'").run();
-  assert.equal((await s.call('/api/auth/signup/verify', { email: 'ada@example.com', code: codeFrom(s.sent) })).status, 400, 'expired');
+  assert.equal((await s.call('/api/auth/signup/verify', { email: 'ada@example.com', code: codeFrom(s.sent), password: PW })).status, 400, 'expired');
 });
 
 test('taken usernames are refused; an existing email gets the same reply and the owner is warned', needsSqlite, async t => {

@@ -371,8 +371,9 @@ async function handleSignupStart(request, env, url, { json, apiError, readJson }
       'Someone just tried to sign up with this email address, but it already has an account.\n\nIf it was you, sign in, or use "Forgot password" or "Forgot username" on the login page. If it was not you, you can ignore this email.');
     return json({ sent: true, expiresInMinutes: CODE_TTL_MS / 60000 });
   }
-  const passwordHash = await hashPassword(password, passwordIterations(env));
-  const issued = await issueCode(env, request, { email, purpose: 'signup', payload: { fullName, phone, username, passwordHash } });
+  // The password itself is not kept: the browser sends it again with the code, and it is hashed then.
+  // That keeps the slow hashing out of this step, so the code email goes out quickly.
+  const issued = await issueCode(env, request, { email, purpose: 'signup', payload: { fullName, phone, username } });
   if (issued.limited) return tooManyRequests({ apiError }, 3600);
   if (issued.failed) return apiError(502, 'EMAIL_SEND_FAILED', 'The confirmation email could not be sent. Check the address and try again shortly.');
   return json({ sent: true, expiresInMinutes: CODE_TTL_MS / 60000 });
@@ -388,7 +389,11 @@ async function handleSignupVerify(request, env, url, helpers) {
   if (checked.response) return checked.response;
   let payload;
   try { payload = JSON.parse(checked.row.payload || ''); } catch { payload = null; }
-  if (!payload?.username || !payload?.passwordHash) return apiError(400, 'INVALID_CODE', 'That code is wrong or has expired. Request a new one.');
+  if (!payload?.username) return apiError(400, 'INVALID_CODE', 'That code is wrong or has expired. Request a new one.');
+  const password = String(parsed.value?.password ?? '');
+  const problem = validatePassword(password, { username: payload.username, email, name: payload.fullName });
+  if (problem) return fieldError(apiError, 'password', 'WEAK_PASSWORD', problem);
+  const passwordHash = await hashPassword(password, passwordIterations(env));
 
   const now = new Date().toISOString();
   // The workspace owner's earlier projects are keyed by their Cloudflare Access identity.
@@ -399,7 +404,7 @@ async function handleSignupVerify(request, env, url, helpers) {
   try {
     await env.DB.prepare(
       'INSERT INTO users (id, email, username, phone, display_name, profile_json, password_hash, password_changed_at, failed_logins, locked_until, created_at, last_login_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?)'
-    ).bind(id, email, payload.username, payload.phone, payload.fullName, JSON.stringify(profile), payload.passwordHash, now, now, now).run();
+    ).bind(id, email, payload.username, payload.phone, payload.fullName, JSON.stringify(profile), passwordHash, now, now, now).run();
   } catch {
     return apiError(409, 'ACCOUNT_EXISTS', 'That email or username is already registered. Try signing in.');
   }

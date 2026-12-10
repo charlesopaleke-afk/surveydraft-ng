@@ -56,7 +56,7 @@ async function setup() {
     const fields = { fullName: 'Test Surveyor', email, phone: '+2348012345678', username, password: PASSWORD, confirmPassword: PASSWORD };
     await call('/api/auth/signup/start', { method: 'POST', body: fields });
     const code = sent.at(-1).text.match(/\b(\d{6})\b/)[1];
-    const res = await call('/api/auth/signup/verify', { method: 'POST', body: { email, code } });
+    const res = await call('/api/auth/signup/verify', { method: 'POST', body: { email, code, password: PASSWORD } });
     return { res, cookie: res.headers.get('set-cookie').split(';')[0], username, password: PASSWORD, fields };
   };
   return { db, env, call, signIn, sent, restore: () => { globalThis.fetch = realFetch; console.warn = quiet; } };
@@ -258,11 +258,11 @@ test('sign-up and reset codes expire and cannot be reused', needs, async t => {
   await s.call('/api/auth/signup/start', { method: 'POST', body: fields });
   const code = s.sent.at(-1).text.match(/\b(\d{6})\b/)[1];
   s.db.prepare("UPDATE login_codes SET expires_at = '2000-01-01T00:00:00.000Z'").run();
-  assert.equal((await s.call('/api/auth/signup/verify', { method: 'POST', body: { email: 'ada@example.com', code } })).status, 400);
+  assert.equal((await s.call('/api/auth/signup/verify', { method: 'POST', body: { email: 'ada@example.com', code, password: 'correct-horse-battery' } })).status, 400);
   await s.call('/api/auth/signup/start', { method: 'POST', body: fields });
   const fresh = s.sent.at(-1).text.match(/\b(\d{6})\b/)[1];
-  assert.equal((await s.call('/api/auth/signup/verify', { method: 'POST', body: { email: 'ada@example.com', code: fresh } })).status, 201);
-  assert.equal((await s.call('/api/auth/signup/verify', { method: 'POST', body: { email: 'ada@example.com', code: fresh } })).status, 400);
+  assert.equal((await s.call('/api/auth/signup/verify', { method: 'POST', body: { email: 'ada@example.com', code: fresh, password: 'correct-horse-battery' } })).status, 201);
+  assert.equal((await s.call('/api/auth/signup/verify', { method: 'POST', body: { email: 'ada@example.com', code: fresh, password: 'correct-horse-battery' } })).status, 400);
 });
 
 // --- 10 parameterised queries, 2/11 secrets, 7 XSS, 20 debug, 23 exposed files ----------------
