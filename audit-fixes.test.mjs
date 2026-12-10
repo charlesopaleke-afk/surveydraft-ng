@@ -1019,3 +1019,9 @@ test('the right-click menu is disabled except inside text fields', () => {
   assert.match(main, /closest\('input, textarea/);
   assert.match(main, /event\.preventDefault\(\)/);
 });
+
+test('the DXF export is labelled as the route to a DWG file', () => {
+  const app = readFileSync(new URL('./App.jsx', import.meta.url), 'utf8');
+  assert.match(app, /Download DXF \(for AutoCAD\)/);
+  assert.match(app, /Save As, then choose DWG/);
+});

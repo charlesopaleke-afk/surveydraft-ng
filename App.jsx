@@ -1668,7 +1668,7 @@ export default function App() {
     try {
       if (!summary) throw new Error('Valid parcel coordinates are required.');
       const dxf = buildDxf({ points, annotations, layers: drawingLayers, unit, scale: Number(effectiveScale), crs, crsConfirmed, projectName });
-      saveTextFile(dxf, 'application/dxf', 'dxf', 'DXF exported (AutoCAD R12, 1:1 model space in ' + unit + ', grid coordinates). Open it in AutoCAD, BricsCAD, LibreCAD or QGIS and check scale and units before use. Draft, not a certified plan.');
+      saveTextFile(dxf, 'application/dxf', 'dxf', 'DXF exported (AutoCAD R12, 1:1 model space in ' + unit + ', grid coordinates). Open it in AutoCAD, BricsCAD, LibreCAD or QGIS and check scale and units before use. To get a DWG, use Save As and choose DWG. Draft, not a certified plan.');
     } catch (error) {
       setMessage('DXF export blocked: ' + error.message);
     }
@@ -2023,8 +2023,9 @@ export default function App() {
                   <small>More PDF options (title block, template, sheet text, offsets) are in Plan layout.</small>
                 </section>
                 <section>
-                  <strong>AutoCAD DXF <small>R12, 1:1 in {unit}</small></strong>
-                  <button type="button" className="button secondary" onClick={() => { closeExportMenu(); downloadDxf(); }} disabled={!summary}>Download DXF</button>
+                  <strong>AutoCAD DXF for DWG <small>R12, 1:1 in {unit}</small></strong>
+                  <button type="button" className="button secondary" onClick={() => { closeExportMenu(); downloadDxf(); }} disabled={!summary}>Download DXF (for AutoCAD)</button>
+                  <small>Opens in AutoCAD, BricsCAD, Civil 3D and QGIS. In AutoCAD use Save As, then choose DWG. Layers, units and text sizes are set for you.</small>
                 </section>
                 <section>
                   <strong>Google Earth KML <small>WGS 84 UTM only</small></strong>
