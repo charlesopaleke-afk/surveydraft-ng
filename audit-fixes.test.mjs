@@ -1012,3 +1012,10 @@ test('signup asks for name, email, phone, username and the password twice; login
   for (const fn of ['signupStart', 'signupVerify', 'loginWithPassword', 'forgotPassword', 'resetPassword', 'forgotUsername']) assert.match(client, new RegExp('export function ' + fn));
   assert.doesNotMatch(panel + client, /recoverWithCode|requestSignInCode|RecoveryCodes/);
 });
+
+test('the right-click menu is disabled except inside text fields', () => {
+  const main = readFileSync(new URL('./main.jsx', import.meta.url), 'utf8');
+  assert.match(main, /addEventListener\('contextmenu'/);
+  assert.match(main, /closest\('input, textarea/);
+  assert.match(main, /event\.preventDefault\(\)/);
+});
