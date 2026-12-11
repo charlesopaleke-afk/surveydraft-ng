@@ -34,6 +34,9 @@ import { createPdfFont } from './pdf-font.mjs';
 import { createSurveyPlanModel, renderSurveyPlanSvg, buildSurveyPlanPdf, describePdfTextLoss, SURVEY_PLAN_TEMPLATES, SURVEY_PAGE_SIZES_MM, createFittedSurveyPlanModel, PLOT_SCALE_OPTIONS } from './survey-plan.mjs';
 import { createSheetText, detectSheetTextCollisions } from './sheet-text.mjs';
 import WelcomeScreen from './WelcomeScreen.jsx';
+import Tour from './Tour.jsx';
+import LegalDialog from './LegalDialog.jsx';
+import { hasSeenTour, markTourSeen } from './tour.mjs';
 import AuthPanel from './AuthPanel.jsx';
 import { setWorkspace, getWorkspace, rememberLastUser, lastUserHint } from './workspace.mjs';
 import { isStandaloneDisplay, isIosDevice, installHint } from './pwa-install.mjs';
@@ -661,6 +664,13 @@ export default function App() {
     try { await installPrompt.userChoice; } catch { /* dismissed */ }
     setInstallPrompt(null);
   };
+  const [legalDoc, setLegalDoc] = useState(null);
+  const [tourOpen, setTourOpen] = useState(false);
+  // First-time users (no "seen" flag for this account in this browser) are taken on the tour automatically.
+  useEffect(() => {
+    if (cloudStatus === 'connected' && cloudUser?.id && !hasSeenTour(window.localStorage, cloudUser.id)) setTourOpen(true);
+  }, [cloudStatus, cloudUser?.id]);
+  const closeTour = () => { setTourOpen(false); markTourSeen(window.localStorage, cloudUser?.id); };
   const installInfo = installHint({ installed: appInstalled, canPrompt: Boolean(installPrompt), ios: isIosDevice(navigator) });
   const [selectedParcelIndex, setSelectedParcelIndex] = useState(null);
   const [parcelMoveNotice, setParcelMoveNotice] = useState('');
@@ -1968,7 +1978,7 @@ export default function App() {
     return <div className="auth-loading" role="status">Checking your sign-in…</div>;
   }
   if (cloudStatus !== 'connected' && !offlineAccess) {
-    return <WelcomeScreen status={cloudStatus} error={cloudStatus === 'error' ? cloudError : ''} onSignedIn={refreshCloudSession} />;
+    return <WelcomeScreen status={cloudStatus} error={cloudStatus === 'error' ? cloudError : ''} onSignedIn={refreshCloudSession} installInfo={installInfo} onInstall={installApp} />;
   }
 
   return (
@@ -1991,6 +2001,11 @@ export default function App() {
             ? <button type="button" className="install-button" onClick={installApp}>⤓ {installInfo.text}</button>
             : <small className="install-hint">{installInfo.text}</small>)}
           <div className="local-status"><span className={'status-dot ' + (cloudStatus === 'connected' ? 'online' : '')} /> {cloudStatus === 'connected' ? 'Signed in' : 'Browser draft session'} <small>{cloudStatus === 'connected' ? (cloudUser?.email ?? 'Signed in') : 'Cloud sync status: ' + cloudStatus}</small></div>
+          <button type="button" className="sidebar-link" onClick={() => { setTourOpen(true); }}>? Take the tour</button>
+          <div className="sidebar-legal">
+            <button type="button" className="sidebar-link" onClick={() => setLegalDoc('privacy')}>Privacy</button>
+            <button type="button" className="sidebar-link" onClick={() => setLegalDoc('terms')}>Terms</button>
+          </div>
           <div className="sidebar-foot">SurveyDraft NG · Development build</div>
         </div>
       </aside>
@@ -2499,6 +2514,8 @@ export default function App() {
 
         <footer className="app-footer">SurveyDraft NG is a drafting aid. No datum transformation is applied. All plans require independent professional verification and licensed-surveyor certification where applicable.</footer>
       </main>
+      {tourOpen && <Tour onTab={setActiveTab} onClose={closeTour} />}
+      {legalDoc && <LegalDialog doc={legalDoc} onClose={() => setLegalDoc(null)} onSwitch={setLegalDoc} />}
     </div>
   );
 }

@@ -20,7 +20,7 @@ function passwordHint(password, confirm) {
   return confirm ? 'Passwords match.' : 'Length is fine. Now repeat it below.';
 }
 
-export default function AuthPanel({ onSignedIn, className = 'auth-panel' }) {
+export default function AuthPanel({ onSignedIn, onOpenLegal, className = 'auth-panel' }) {
   const [view, setView] = useState('login'); // login | signup | signup-code | forgot | reset | forgot-username | sent
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -37,6 +37,7 @@ export default function AuthPanel({ onSignedIn, className = 'auth-panel' }) {
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [code, setCode] = useState('');
+  const [agreed, setAgreed] = useState(false);
 
   const go = next => { setView(next); setError(''); setNotice(''); setCode(''); };
   const run = async work => {
@@ -91,7 +92,7 @@ export default function AuthPanel({ onSignedIn, className = 'auth-panel' }) {
   </>;
 
   if (view === 'signup') {
-    const ready = fullName.trim() && email.trim() && phone.trim() && username.trim() && newPassword.length >= 10 && newPassword === confirmPassword;
+    const ready = fullName.trim() && email.trim() && phone.trim() && username.trim() && newPassword.length >= 10 && newPassword === confirmPassword && agreed;
     return (
       <form className={className} onSubmit={startSignup}>
         <label>Full name
@@ -110,6 +111,10 @@ export default function AuthPanel({ onSignedIn, className = 'auth-panel' }) {
         <PasswordField label="Password" value={newPassword} onChange={setNewPassword} autoComplete="new-password" show={show} hint={passwordHint(newPassword, confirmPassword)} />
         <PasswordField label="Repeat password" value={confirmPassword} onChange={setConfirmPassword} autoComplete="new-password" show={show} />
         {showToggle}
+        <label className="auth-check auth-terms">
+          <input type="checkbox" checked={agreed} onChange={event => setAgreed(event.target.checked)} required />
+          <span>I agree to the <button type="button" className="auth-inline-link" onClick={() => onOpenLegal?.('terms')}>Terms of Use</button> and the <button type="button" className="auth-inline-link" onClick={() => onOpenLegal?.('privacy')}>Privacy Policy</button>.</span>
+        </label>
         {status}
         <button type="submit" className="welcome-primary" disabled={busy || !ready}>{busy ? 'Sending code…' : 'Create account'}</button>
         <small className="auth-note">We email a 6-digit code to confirm your address before the account is created.</small>

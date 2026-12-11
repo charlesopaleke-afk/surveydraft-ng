@@ -1025,3 +1025,25 @@ test('the DXF export is labelled as the route to a DWG file', () => {
   assert.match(app, /Download DXF \(for AutoCAD\)/);
   assert.match(app, /Save As, then choose DWG/);
 });
+
+test('login page offers install, privacy and terms; signup needs agreement; first-time users get a tour', async () => {
+  const { TOUR_STEPS, hasSeenTour, markTourSeen, tourKey } = await import('./tour.mjs');
+  const read = name => readFileSync(new URL('./' + name, import.meta.url), 'utf8');
+  const welcome = read('WelcomeScreen.jsx'); const panel = read('AuthPanel.jsx'); const app = read('App.jsx'); const legal = read('LegalDialog.jsx');
+  assert.match(welcome, /Install SurveyDraft NG as an app/);
+  assert.match(welcome, /onInstall/);
+  assert.match(app, /installInfo=\{installInfo\} onInstall=\{installApp\}/);
+  assert.match(welcome, /Privacy Policy/); assert.match(welcome, /Terms of Use/);
+  assert.match(panel, /I agree to the/); assert.match(panel, /&& agreed/);
+  for (const word of ['Privacy Policy', 'Terms of Use', 'Cloudflare', 'Resend', 'Nigeria Data Protection Act', 'draft until']) assert.match(legal, new RegExp(word));
+  assert.match(app, /hasSeenTour\(window\.localStorage, cloudUser\.id\)/);
+  assert.match(app, /<Tour onTab=\{setActiveTab\}/);
+  assert.ok(TOUR_STEPS.length >= 6 && TOUR_STEPS.every(step => step.title && step.text && step.tab));
+  const store = new Map(); const storage = { getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, value) };
+  assert.equal(hasSeenTour(storage, 'u1'), false);
+  markTourSeen(storage, 'u1');
+  assert.equal(hasSeenTour(storage, 'u1'), true);
+  assert.equal(hasSeenTour(storage, 'u2'), false, 'the flag is per account');
+  assert.notEqual(tourKey('u1'), tourKey('u2'));
+  assert.equal(hasSeenTour({ getItem() { throw new Error('blocked'); } }, 'u1'), true, 'a blocked storage never traps people in a tour loop');
+});

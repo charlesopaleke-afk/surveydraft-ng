@@ -1,5 +1,7 @@
 import './welcome.css';
+import { useState } from 'react';
 import AuthPanel from './AuthPanel.jsx';
+import LegalDialog from './LegalDialog.jsx';
 
 // Original illustration: total station on a tripod sighting a prism pole over a
 // contoured site with a parcel traverse. Drawn for SurveyDraft NG; no third-party artwork.
@@ -94,8 +96,9 @@ const capabilities = [
   ['Works in the field', 'Installable and offline-ready. Your drafts stay in this browser until you sync.']
 ];
 
-export default function WelcomeScreen({ status, error = '', onSignedIn }) {
+export default function WelcomeScreen({ status, error = '', onSignedIn, installInfo = null, onInstall }) {
   const checking = status === 'checking';
+  const [legal, setLegal] = useState(null);
   return (
     <div className="welcome" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
       <div className="welcome-grid" aria-hidden="true" />
@@ -121,12 +124,26 @@ export default function WelcomeScreen({ status, error = '', onSignedIn }) {
           <p>Log in with your username or email and password, or create an account to open your own workspace. Your projects and surveyor details stay separate from everyone else's.</p>
           {checking
             ? <button type="button" className="welcome-primary" disabled>Checking session…</button>
-            : <AuthPanel onSignedIn={onSignedIn} />}
+            : <AuthPanel onSignedIn={onSignedIn} onOpenLegal={setLegal} />}
           {error && <p className="auth-error" role="alert">{error}</p>}
+          {installInfo && (
+            <div className="welcome-install">
+              {installInfo.kind === 'prompt'
+                ? <button type="button" className="welcome-install-button" onClick={onInstall}>⤓ Install SurveyDraft NG as an app</button>
+                : <><strong>Install as an app</strong><small>{installInfo.text}</small></>}
+            </div>
+          )}
           <small className="welcome-fine">An account is required to use SurveyDraft NG. Your projects and surveyor details stay private to you.</small>
         </section>
       </div>
-      <footer className="welcome-foot">Grid-coordinate drafting aid. Output is a draft until checked, signed and certified by a licensed surveyor.</footer>
+      <footer className="welcome-foot">
+        Grid-coordinate drafting aid. Output is a draft until checked, signed and certified by a licensed surveyor.
+        <span className="welcome-legal">
+          <button type="button" className="auth-inline-link" onClick={() => setLegal('privacy')}>Privacy Policy</button>
+          <button type="button" className="auth-inline-link" onClick={() => setLegal('terms')}>Terms of Use</button>
+        </span>
+      </footer>
+      {legal && <LegalDialog doc={legal} onClose={() => setLegal(null)} onSwitch={setLegal} />}
     </div>
   );
 }
