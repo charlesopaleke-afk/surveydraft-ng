@@ -35,6 +35,7 @@ import { createSurveyPlanModel, renderSurveyPlanSvg, buildSurveyPlanPdf, describ
 import { createSheetText, detectSheetTextCollisions } from './sheet-text.mjs';
 import WelcomeScreen from './WelcomeScreen.jsx';
 import Tour from './Tour.jsx';
+import { xlsToCsv } from './xls.mjs';
 import LegalDialog from './LegalDialog.jsx';
 import { hasSeenTour, markTourSeen } from './tour.mjs';
 import AuthPanel from './AuthPanel.jsx';
@@ -897,7 +898,7 @@ export default function App() {
     const file = event.target.files?.[0];
     if (!file) return;
     try {
-      const parsed = parseCoordinateCsv(await file.text());
+      const parsed = parseCoordinateCsv(await readImportText(file));
       setImportErrors(parsed.errors);
       if (parsed.points.length >= 3) {
         const skipped = parsed.skippedRowCount ?? 0;
@@ -2102,8 +2103,8 @@ export default function App() {
               <div className="panel input-panel">
                 <div className="panel-heading"><div><strong>Coordinate points</strong><small>Point order is preserved</small></div></div>
                 <div className="input-actions">
-                  <button className="button secondary" onClick={() => fileInput.current?.click()}>Import CSV</button>
-                  <input ref={fileInput} type="file" accept=".csv,.txt" hidden onChange={importFile} />
+                  <button className="button secondary" onClick={() => fileInput.current?.click()}>Import CSV or Excel</button>
+                  <input ref={fileInput} type="file" accept=".csv,.txt,.xls,.xlsx" hidden onChange={importFile} />
                   <button className="button primary" onClick={addPoint}>+ Add point</button>
                 </div>
                 <div className="coordinate-table-wrap">
@@ -2122,7 +2123,7 @@ export default function App() {
                     </tbody>
                   </table>
                 </div>
-                <div className="table-foot">{points.length} rows · CSV columns: Point, Easting, Northing, Beacon (optional)</div>
+                <div className="table-foot">{points.length} rows · CSV or Excel (.xls) columns: Point, Easting, Northing, Beacon (optional)</div>
               </div>
             </section>
             <section className="panel validation-panel">
@@ -2518,6 +2519,12 @@ export default function App() {
       {legalDoc && <LegalDialog doc={legalDoc} onClose={() => setLegalDoc(null)} onSwitch={setLegalDoc} />}
     </div>
   );
+}
+
+// Plain text for .csv/.txt, or the first worksheet of an Excel file as CSV text.
+async function readImportText(file) {
+  if (/\.(xls|xlsx)$/i.test(file.name)) return xlsToCsv(new Uint8Array(await file.arrayBuffer()));
+  return file.text();
 }
 
 function finiteCoord(value) {

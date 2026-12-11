@@ -248,3 +248,7 @@ Each signed-in account has its own local workspace on a device: its own browser 
 - **Limits:** per-IP limits on sign-in and unauthenticated calls, per-account limits on reads, writes and uploads; 24 MiB per file, 50 files per project, 200 MiB per account; project JSON is size-, depth- and key-checked.
 - **Logging:** failed sign-ins, lock-outs, CSRF blocks, rate-limit trips and upload abuse go to `security_events` (IPs and emails stored as hashes, 90-day retention) and the Worker log. Query with `SELECT * FROM security_events ORDER BY created_at DESC LIMIT 50;`.
 - **Secrets:** only in Cloudflare secrets (see `.env.example`); nothing secret is in the repo or the browser bundle. **Account recovery:** by email only (reset code or emailed username). Run `npm i --package-lock-only` and commit `package-lock.json`, then `npm audit`, to pin and check dependencies.
+
+## Importing coordinates
+
+The Import button reads `.csv`/`.txt` files and legacy Excel `.xls` (97-2003) workbooks. For `.xls`, the first worksheet with data is read (columns Point, Easting, Northing, Beacon). A dependency-free reader (`xls.mjs`) handles numbers, text and formula results; cell formatting is not applied, passwords are not supported, and Excel 5/95 files are refused. `.xlsx` files are refused with instructions to save as `.xls` or CSV.
