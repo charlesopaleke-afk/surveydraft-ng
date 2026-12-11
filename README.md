@@ -251,4 +251,4 @@ Each signed-in account has its own local workspace on a device: its own browser 
 
 ## Importing coordinates
 
-The Import button reads `.csv`/`.txt` files and legacy Excel `.xls` (97-2003) workbooks. For `.xls`, the first worksheet with data is read (columns Point, Easting, Northing, Beacon). A dependency-free reader (`xls.mjs`) handles numbers, text and formula results; cell formatting is not applied, passwords are not supported, and Excel 5/95 files are refused. `.xlsx` files are refused with instructions to save as `.xls` or CSV.
+The Import button reads `.csv`/`.txt` files and Excel `.xls` (97-2003) and `.xlsx` workbooks. For `.xls`, the first worksheet with data is read (columns Point, Easting, Northing, Beacon). A dependency-free reader (`xls.mjs`) handles numbers, text and formula results; cell formatting is not applied, passwords are not supported, and Excel 5/95 files are refused. `.xlsx` workbooks are read by `xlsx.mjs` (built-in decompression, no dependency; hidden sheets skipped).

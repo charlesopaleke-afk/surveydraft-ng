@@ -354,9 +354,22 @@ export function parseCoordinateCsv(text) {
 
   const columns = { id: 0, easting: 1, northing: 2, beaconId: 3 };
   if (hasHeader) {
+    // With a header row, a column that is not named is absent (points are then numbered 1, 2, 3...),
+    // rather than falling back to its position, which would read Easting values as point names.
+    columns.id = -1;
+    columns.beaconId = -1;
+    columns.easting = -1;
+    columns.northing = -1;
     for (const [field, aliases] of Object.entries(headerAliases)) {
       const index = normalizedHeader.findIndex(value => aliases.includes(value));
       if (index >= 0) columns[field] = index;
+    }
+    if (columns.easting < 0 || columns.northing < 0) {
+      // Only one of the two coordinate columns is named: fall back to the usual positions for the other.
+      const taken = new Set(Object.values(columns).filter(index => index >= 0));
+      const positional = [columns.id >= 0 ? 1 : 0, columns.id >= 0 ? 2 : 1].filter(index => !taken.has(index));
+      if (columns.easting < 0) columns.easting = positional.shift() ?? 1;
+      if (columns.northing < 0) columns.northing = positional.shift() ?? 2;
     }
   }
 

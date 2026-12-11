@@ -6,8 +6,8 @@
 // Password-protected files, Excel 5/95 files and .xlsx are refused with a clear message.
 
 export const XLS_MAX_BYTES = 12 * 1024 * 1024;
-const MAX_ROWS = 100000;
-const MAX_COLS = 256;
+export const MAX_ROWS = 100000;
+export const MAX_COLS = 256;
 
 const ENDOFCHAIN = 0xfffffffe;
 const FREESECT = 0xffffffff;
@@ -246,6 +246,19 @@ const csvCell = value => {
   return /[",]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
 };
 
+// Cells are keyed row * 1024 + column.
+export function cellsToCsv(cells) {
+  let maxRow = 0; let maxCol = 0;
+  for (const key of cells.keys()) { maxRow = Math.max(maxRow, Math.floor(key / 1024)); maxCol = Math.max(maxCol, key % 1024); }
+  const lines = [];
+  for (let row = 0; row <= maxRow; row += 1) {
+    const line = [];
+    for (let col = 0; col <= maxCol; col += 1) line.push(csvCell(cells.get(row * 1024 + col)));
+    lines.push(line.join(','));
+  }
+  return lines.join('\n');
+}
+
 // Returns CSV text for the first worksheet that has any data.
 export function xlsToCsv(input) {
   const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
@@ -284,15 +297,7 @@ export function xlsToCsv(input) {
     for (const offset of sheets) {
       const cells = readSheetCells(stream, offset, shared);
       if (!cells.size) continue;
-      let maxRow = 0; let maxCol = 0;
-      for (const key of cells.keys()) { maxRow = Math.max(maxRow, Math.floor(key / 1024)); maxCol = Math.max(maxCol, key % 1024); }
-      const lines = [];
-      for (let row = 0; row <= maxRow; row += 1) {
-        const line = [];
-        for (let col = 0; col <= maxCol; col += 1) line.push(csvCell(cells.get(row * 1024 + col)));
-        lines.push(line.join(','));
-      }
-      return lines.join('\n');
+      return cellsToCsv(cells);
     }
     return '';
   } catch (error) {

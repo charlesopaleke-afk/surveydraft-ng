@@ -36,6 +36,7 @@ import { createSheetText, detectSheetTextCollisions } from './sheet-text.mjs';
 import WelcomeScreen from './WelcomeScreen.jsx';
 import Tour from './Tour.jsx';
 import { xlsToCsv } from './xls.mjs';
+import { xlsxToCsv, isXlsxZip } from './xlsx.mjs';
 import LegalDialog from './LegalDialog.jsx';
 import { hasSeenTour, markTourSeen } from './tour.mjs';
 import AuthPanel from './AuthPanel.jsx';
@@ -2123,7 +2124,7 @@ export default function App() {
                     </tbody>
                   </table>
                 </div>
-                <div className="table-foot">{points.length} rows · CSV or Excel (.xls) columns: Point, Easting, Northing, Beacon (optional)</div>
+                <div className="table-foot">{points.length} rows · CSV or Excel (.xls, .xlsx) columns: Point, Easting, Northing, Beacon (optional)</div>
               </div>
             </section>
             <section className="panel validation-panel">
@@ -2523,7 +2524,10 @@ export default function App() {
 
 // Plain text for .csv/.txt, or the first worksheet of an Excel file as CSV text.
 async function readImportText(file) {
-  if (/\.(xls|xlsx)$/i.test(file.name)) return xlsToCsv(new Uint8Array(await file.arrayBuffer()));
+  if (/\.(xls|xlsx)$/i.test(file.name)) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    return isXlsxZip(bytes) ? xlsxToCsv(bytes) : xlsToCsv(bytes);
+  }
   return file.text();
 }
 
