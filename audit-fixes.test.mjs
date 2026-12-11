@@ -1055,3 +1055,12 @@ test('privacy policy and terms name Peakson Survey Solution and its contact addr
   assert.equal((legal.match(/\{LEGAL_OPERATOR\}/g) ?? []).length >= 4, true);
   assert.doesNotMatch(legal, /gmail\.com/);
 });
+
+test('hooks that read cloud state are declared after that state (a use-before-declaration crashes the whole app)', () => {
+  const app = readFileSync(new URL('./App.jsx', import.meta.url), 'utf8');
+  const declared = name => app.indexOf('const [' + name + ',');
+  const used = app.indexOf('hasSeenTour(window.localStorage, cloudUser.id)');
+  assert.ok(declared('cloudUser') > 0 && declared('cloudStatus') > 0);
+  assert.ok(used > declared('cloudUser') && used > declared('cloudStatus'), 'tour effect must come after cloudUser and cloudStatus');
+  assert.ok(app.indexOf('const closeTour') > declared('cloudUser'));
+});

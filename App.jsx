@@ -666,11 +666,6 @@ export default function App() {
   };
   const [legalDoc, setLegalDoc] = useState(null);
   const [tourOpen, setTourOpen] = useState(false);
-  // First-time users (no "seen" flag for this account in this browser) are taken on the tour automatically.
-  useEffect(() => {
-    if (cloudStatus === 'connected' && cloudUser?.id && !hasSeenTour(window.localStorage, cloudUser.id)) setTourOpen(true);
-  }, [cloudStatus, cloudUser?.id]);
-  const closeTour = () => { setTourOpen(false); markTourSeen(window.localStorage, cloudUser?.id); };
   const installInfo = installHint({ installed: appInstalled, canPrompt: Boolean(installPrompt), ios: isIosDevice(navigator) });
   const [selectedParcelIndex, setSelectedParcelIndex] = useState(null);
   const [parcelMoveNotice, setParcelMoveNotice] = useState('');
@@ -691,6 +686,11 @@ export default function App() {
   const [cloudStatus, setCloudStatus] = useState('checking');
   const [offlineAccess, setOfflineAccess] = useState(false);
   const [cloudUser, setCloudUser] = useState(null);
+  // First-time users (no "seen" flag for this account in this browser) are taken on the tour automatically.
+  useEffect(() => {
+    if (cloudStatus === 'connected' && cloudUser?.id && !hasSeenTour(window.localStorage, cloudUser.id)) setTourOpen(true);
+  }, [cloudStatus, cloudUser?.id]);
+  const closeTour = () => { setTourOpen(false); markTourSeen(window.localStorage, cloudUser?.id); };
   const [workspaceKey, setWorkspaceKey] = useState('guest');
   const [cloudProjects, setCloudProjects] = useState([]);
   const [cloudSelectedProjectId, setCloudSelectedProjectId] = useState('');
