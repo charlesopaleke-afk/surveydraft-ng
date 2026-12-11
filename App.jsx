@@ -2006,7 +2006,7 @@ export default function App() {
             <button type="button" className="sidebar-link" onClick={() => setLegalDoc('privacy')}>Privacy</button>
             <button type="button" className="sidebar-link" onClick={() => setLegalDoc('terms')}>Terms</button>
           </div>
-          <div className="sidebar-foot">SurveyDraft NG · Development build</div>
+          <div className="sidebar-foot">SurveyDraft NG · by Peakson Survey Solution</div>
         </div>
       </aside>
 

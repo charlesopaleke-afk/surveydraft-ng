@@ -1,14 +1,15 @@
 import { useEffect, useRef } from 'react';
 
 // Contact for privacy requests. Change this one line if the contact address changes.
-export const LEGAL_CONTACT_EMAIL = 'charlesopaleke@gmail.com';
+export const LEGAL_CONTACT_EMAIL = 'info@peaksonsurveysolution.com';
+export const LEGAL_OPERATOR = 'Peakson Survey Solution';
 export const LEGAL_UPDATED = '10 December 2026';
 
 function PrivacyPolicy() {
   return (
     <>
       <p><em>Last updated {LEGAL_UPDATED}.</em></p>
-      <p>SurveyDraft NG ("the app", "we") is a drafting aid that turns survey coordinates into a plot and a draft plan. This policy explains what personal data the app handles and why.</p>
+      <p>SurveyDraft NG ("the app") is developed and operated by {LEGAL_OPERATOR} ("we", "us"). It is a drafting aid that turns survey coordinates into a plot and a draft plan. This policy explains what personal data the app handles and why. {LEGAL_OPERATOR} is the controller of that data.</p>
       <h3>What we collect</h3>
       <ul>
         <li><strong>Account details:</strong> your full name, email address, phone number and username. The phone number is stored but is not verified.</li>
@@ -27,9 +28,9 @@ function PrivacyPolicy() {
         <li><strong>Cloudflare</strong> hosts the app and stores account data and files.</li>
         <li><strong>Resend</strong> delivers the emails the app sends (confirmation codes, resets and security notices).</li>
       </ul>
-      <p>These providers process data on our behalf and may do so outside Nigeria. We share your data with no one else unless the law requires it.</p>
+      <p>These providers process data on behalf of {LEGAL_OPERATOR} and may do so outside Nigeria. We share your data with no one else unless the law requires it.</p>
       <h3>Your choices and rights</h3>
-      <p>You may ask us to access, correct or delete your account and cloud data, or to stop processing it, subject to the law, including the Nigeria Data Protection Act 2023. Email <strong>{LEGAL_CONTACT_EMAIL}</strong>. You can also complain to the Nigeria Data Protection Commission.</p>
+      <p>You may ask us to access, correct or delete your account and cloud data, or to stop processing it, subject to the law, including the Nigeria Data Protection Act 2023. Email <strong>{LEGAL_CONTACT_EMAIL}</strong> and we will respond. You can also complain to the Nigeria Data Protection Commission.</p>
       <h3>Retention</h3>
       <p>Account data and projects are kept until you ask us to delete them. Emailed codes expire after 10 minutes, and sessions after 30 days.</p>
       <h3>Security</h3>
@@ -46,7 +47,7 @@ function Terms() {
   return (
     <>
       <p><em>Last updated {LEGAL_UPDATED}.</em></p>
-      <p>By creating an account or using SurveyDraft NG you agree to these terms.</p>
+      <p>SurveyDraft NG ("the app") is developed and operated by {LEGAL_OPERATOR} ("we", "us"). By creating an account or using the app you agree to these terms.</p>
       <h3>1. What the app is</h3>
       <p>SurveyDraft NG is a drafting aid. It plots coordinates you enter and produces draft plans and exports. It is not a surveying authority and does not replace professional judgement.</p>
       <h3>2. Output is a draft</h3>
@@ -66,7 +67,7 @@ function Terms() {
       <h3>9. Changes and law</h3>
       <p>We may update these terms, and continued use means you accept the update. These terms are governed by the laws of the Federal Republic of Nigeria.</p>
       <h3>10. Contact</h3>
-      <p>Questions: <strong>{LEGAL_CONTACT_EMAIL}</strong>.</p>
+      <p>{LEGAL_OPERATOR}, <strong>{LEGAL_CONTACT_EMAIL}</strong>.</p>
     </>
   );
 }

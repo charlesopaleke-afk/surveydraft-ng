@@ -1047,3 +1047,11 @@ test('login page offers install, privacy and terms; signup needs agreement; firs
   assert.notEqual(tourKey('u1'), tourKey('u2'));
   assert.equal(hasSeenTour({ getItem() { throw new Error('blocked'); } }, 'u1'), true, 'a blocked storage never traps people in a tour loop');
 });
+
+test('privacy policy and terms name Peakson Survey Solution and its contact address', () => {
+  const legal = readFileSync(new URL('./LegalDialog.jsx', import.meta.url), 'utf8');
+  assert.match(legal, /LEGAL_CONTACT_EMAIL = 'info@peaksonsurveysolution\.com'/);
+  assert.match(legal, /LEGAL_OPERATOR = 'Peakson Survey Solution'/);
+  assert.equal((legal.match(/\{LEGAL_OPERATOR\}/g) ?? []).length >= 4, true);
+  assert.doesNotMatch(legal, /gmail\.com/);
+});

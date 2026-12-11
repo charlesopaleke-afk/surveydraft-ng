@@ -137,7 +137,7 @@ export default function WelcomeScreen({ status, error = '', onSignedIn, installI
         </section>
       </div>
       <footer className="welcome-foot">
-        Grid-coordinate drafting aid. Output is a draft until checked, signed and certified by a licensed surveyor.
+        Grid-coordinate drafting aid. Output is a draft until checked, signed and certified by a licensed surveyor. Developed by Peakson Survey Solution.
         <span className="welcome-legal">
           <button type="button" className="auth-inline-link" onClick={() => setLegal('privacy')}>Privacy Policy</button>
           <button type="button" className="auth-inline-link" onClick={() => setLegal('terms')}>Terms of Use</button>
