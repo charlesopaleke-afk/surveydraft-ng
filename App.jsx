@@ -630,7 +630,7 @@ export default function App() {
   const [planDetails, setPlanDetails] = useState({ ...EMPTY_PLAN_DETAILS });
   const [pageSize, setPageSize] = useState('A4');
   const [planScale, setPlanScale] = useState('500');
-  const [templateId, setTemplateId] = useState('standard');
+  const [templateId, setTemplateId] = useState('cadastral');
   const [planTitle, setPlanTitle] = useState('SURVEY PLAN');
   const [scaleFactorNote, setScaleFactorNote] = useState('');
   const [includeCoordinateSchedule, setIncludeCoordinateSchedule] = useState(true);
@@ -1400,7 +1400,7 @@ export default function App() {
     setProjectName('Untitled survey project'); setPoints([]); replaceAnnotationState([]);
     setDrawingLayers(normalizeDrawingLayers()); setSheetText([]); setSelectedSheetTextId('');
     setPlanDetails({ ...EMPTY_PLAN_DETAILS });
-    setPageSize('A4'); setPlanScale('500'); setTemplateId('standard'); setPlanTitle('SURVEY PLAN');
+    setPageSize('A4'); setPlanScale('500'); setTemplateId('cadastral'); setPlanTitle('SURVEY PLAN');
     setScaleFactorNote(''); setIncludeCoordinateSchedule(true); setShowCoordinateGrid(false); setPlanOffsetXmm('0'); setPlanOffsetYmm('0');
   };
 
