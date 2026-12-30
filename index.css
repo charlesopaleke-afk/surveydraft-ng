@@ -148,3 +148,8 @@
 .cloud-profile{display:grid;gap:6px;margin-top:12px;padding:12px 14px;border:1px solid #cfe0e4;border-radius:10px;background:#f6fafb}
 .cloud-profile small{color:#4a6b75}
 .cloud-profile .button{justify-self:start}
+
+.subdivide-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; align-items: end; margin: 12px 0; }
+.subdivide-form label { display: grid; gap: 4px; }
+.subdivide-result table { width: 100%; border-collapse: collapse; }
+.subdivide-result th, .subdivide-result td { padding: 4px 8px; text-align: left; border-bottom: 1px solid #d8e2e8; }

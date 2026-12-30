@@ -434,10 +434,24 @@ function createCadastralPlanModel(input) {
   const BEACON = 1.7;
   pts.forEach(point => commands.push({ type: 'rect', x: point.x - BEACON / 2, y: point.y - BEACON / 2, width: BEACON, height: BEACON, fill: COLORS.white, stroke: CADASTRAL_INK, lineWidth: 0.25 }));
 
+  const annotationSegments = [];
+  validAnnotations.forEach(annotation => {
+    if (annotation.kind === 'line') annotationSegments.push({ start: projectToPage(annotation.start), end: projectToPage(annotation.end) });
+    else if (annotation.kind === 'polyline') {
+      const pagePoints = annotation.vertices.map(projectToPage);
+      pagePoints.slice(1).forEach((point, k) => annotationSegments.push({ start: pagePoints[k], end: point }));
+    } else if (annotation.kind === 'label') {
+      const anchor = projectToPage(annotation.anchor);
+      const box = rotatedTextBox(anchor, annotation.label, annotationTextSizePt(annotation), annotation.rotationDeg);
+      if (box) box.corners.forEach((corner, k) => annotationSegments.push({ start: corner, end: box.corners[(k + 1) % 4] }));
+      else annotationSegments.push({ start: anchor, end: anchor });
+    }
+  });
   const occupied = [];
   let unresolved = 0, expected = 0;
   const insideRegion = quad => quad.every(p => p.x >= 9 && p.x <= page.width - 9 && p.y >= footerTop + 1 && p.y <= headerBottom);
-  const crossesParcel = quad => parcelSegments.some(segment => satOverlap(quad, [segment.start, segment.end], 0));
+  const crossesParcel = quad => parcelSegments.some(segment => satOverlap(quad, [segment.start, segment.end], 0)) ||
+    annotationSegments.some(segment => satOverlap(quad, [segment.start, segment.end], 0.3));
   const textSizeMm = pt => pt * 25.4 / 72;
   const widthOf = (text, pt, bold) => helveticaTextWidth(text, pt, bold) * 25.4 / 72 * 1.04;
   const U_FLAT = { x: 1, y: 0 }, N_FLAT = { x: 0, y: 1 };
@@ -565,8 +579,12 @@ function createCadastralPlanModel(input) {
     const distanceText = fmt(info.distance, 2) + (unit === 'm' ? 'm' : unit === 'usft' ? 'usft' : 'ft');
     const distanceWidth = widthOf(distanceText, edgeSize, true);
     let distanceOk = false;
-    for (const gap of [1.2, 2.6, 4.2]) {
-      if (place([{ origin: baselineAt(inside, gap, mid), align: 'center', text: distanceText, width: distanceWidth, bold: true }])) { distanceOk = true; break; }
+    for (const along of [0, 0.12, -0.12, 0.24, -0.24, 0.36, -0.36, 0.45, -0.45]) {
+      const at = { x: mid.x + (end.x - start.x) * along, y: mid.y + (end.y - start.y) * along };
+      for (const gap of [1.2, 2.6]) {
+        if (place([{ origin: baselineAt(inside, gap, at), align: 'center', text: distanceText, width: distanceWidth, bold: true }])) { distanceOk = true; break; }
+      }
+      if (distanceOk) break;
     }
     if (!distanceOk) unresolved += 1;
     // Bearing, outside the parcel.
@@ -652,19 +670,6 @@ function createCadastralPlanModel(input) {
     { left: center - 4, right: center + 4, bottom: arrowBottom - 1, top: page.height - 9 },
     ...noteBoxes
   ];
-  const annotationSegments = [];
-  validAnnotations.forEach(annotation => {
-    if (annotation.kind === 'line') annotationSegments.push({ start: projectToPage(annotation.start), end: projectToPage(annotation.end) });
-    else if (annotation.kind === 'polyline') {
-      const pagePoints = annotation.vertices.map(projectToPage);
-      pagePoints.slice(1).forEach((point, k) => annotationSegments.push({ start: pagePoints[k], end: point }));
-    } else if (annotation.kind === 'label') {
-      const anchor = projectToPage(annotation.anchor);
-      const box = rotatedTextBox(anchor, annotation.label, annotationTextSizePt(annotation), annotation.rotationDeg);
-      if (box) box.corners.forEach((corner, k) => annotationSegments.push({ start: corner, end: box.corners[(k + 1) % 4] }));
-      else annotationSegments.push({ start: anchor, end: anchor });
-    }
-  });
   const reservedAreasClear = !annotationSegments.some(segment => furniture.some(box => segmentIntersectsBox(segment.start, segment.end, box)));
   const available = { width: region.right - region.left, height: region.top - region.bottom };
   const labelsFit = unresolved === 0;

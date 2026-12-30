@@ -34,6 +34,7 @@ import { createPdfFont } from './pdf-font.mjs';
 import { createSurveyPlanModel, renderSurveyPlanSvg, buildSurveyPlanPdf, describePdfTextLoss, SURVEY_PLAN_TEMPLATES, SURVEY_PAGE_SIZES_MM, createFittedSurveyPlanModel, PLOT_SCALE_OPTIONS } from './survey-plan.mjs';
 import { createSheetText, detectSheetTextCollisions } from './sheet-text.mjs';
 import WelcomeScreen from './WelcomeScreen.jsx';
+import SubdividePanel from './SubdividePanel.jsx';
 import Tour from './Tour.jsx';
 import { xlsToCsv } from './xls.mjs';
 import { xlsxToCsv, isXlsxZip } from './xlsx.mjs';
@@ -2288,6 +2289,7 @@ export default function App() {
 
         {activeTab === 'plan' && (
           <>
+            <SubdividePanel parcelPoints={summary?.points} unit={unit} planScale={planScale} drawingLayers={drawingLayers} setDrawingLayers={setDrawingLayers} setAnnotationsWithHistory={setAnnotationsWithHistory} saveTextFile={saveTextFile} setMessage={setMessage} />
             <section className="panel plan-setup-panel">
               <div className="panel-heading"><div><strong>Sheet setup and title block</strong><small>Landscape sheet · editable project metadata</small></div><span className="live-pill">Physical page layout</span></div>
               <div className="plan-settings">
